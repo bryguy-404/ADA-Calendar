@@ -1,0 +1,13 @@
+# History read timeout repair
+
+November 30, 2026: the recent activity query timed out while decoding six fields from large full-calendar event snapshots. Selecting a small response did not avoid database decompression. Production had 873 events; its authenticated timeout was eight seconds.
+
+The additive migration adds a `(workspace_id, version DESC)` index and a compact `activity` JSON column. A before-insert/body-update trigger derives only the six summary fields, decoding the body once. Undo marker changes refresh the projection. Full `body` and `operation_payload` values are retained. Existing RLS and grants on work events are unchanged; helper functions confer no user write capabilities. The read remains limited to 200 activity entries and one exact full snapshot for latest Undo. This is a display limit, not a retention limit.
+
+Deploy database first, with a short DDL lock timeout; inspect actual table size and current locks before applying. Run `scripts/backfill-event-activity.sql` in separate transactions until complete and verify zero null activities before shipping the application reader. The metadata-only update does not fire the CRM insert trigger, does not notify, and does not increment schedule version. Compare canonical hashes of workspaces, sessions, full original event bodies/payloads, members and notifications across release.
+
+Rollback the application to the previous revision if needed; the new column/index/trigger are backward compatible and can remain. No reverse migration or deletion of history is necessary. If later removing the projection, do so only after every reader has rolled back. The release does not increase database timeouts or require paid compute.
+
+Workspace read errors now include the particular failed read and return HTTP 503 with `calendar_unavailable`; genuine sign-in and membership denial remain denied. Failed previews never commit. A failure after an actual commit still requires operation/version reconciliation before another save.
+
+Verification: `npm run test:save-performance` uses an isolated local MCP test stack, 4,000 fictional large-snapshot events, captured mail and a separate Chrome process. It measures original/no-index, index-only and compact-summary queries; old/new API read/preview latency; browser review/confirm; completion, exact Undo, create, revoked membership and full original-history hashes. It temporarily restores the old projection in this isolated source checkout and restores it in `finally`; run this harness alone, without other application tests/builds or servers using the checkout. `npm run test:mcp-fullstack` verifies real requester/owner/viewer isolation, durable scheduling/replay, stale versions and context writes. Neither harness targets production.
