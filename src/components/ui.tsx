@@ -117,9 +117,11 @@ export function Empty({
   );
 }
 export function dateLabel(date: string, options?: Intl.DateTimeFormatOptions) {
+  // This is already a calendar date, not an instant to convert to the device's zone.
+  // Keep server and browser labels identical, including at month/year boundaries.
   return new Intl.DateTimeFormat(
     "en-US",
-    options ?? { month: "short", day: "numeric" },
+    { ...(options ?? { month: "short", day: "numeric" }), timeZone: "UTC" },
   ).format(new Date(`${date}T12:00:00Z`));
 }
 export function timeLabel(instant: string, timeZone: string) {

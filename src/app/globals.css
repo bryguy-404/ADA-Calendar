@@ -374,6 +374,13 @@ small {
   border-radius: 12px;
   color: var(--mint);
 }
+.calendar-loading {
+  min-height: 100dvh;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  padding: 24px;
+}
 .app-shell {
   display: flex;
   min-height: 100vh;

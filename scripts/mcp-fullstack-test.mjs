@@ -1,3 +1,4 @@
+import {exerciseHydration} from "./hydration-browser-checks.mjs";
 /** Local Auth/API/SQL/Storage/browser + real stdio MCP. Fictional fixtures, no sends or resets. */
 import assert from 'node:assert/strict';
 import {createHash, randomUUID} from 'node:crypto';
@@ -95,7 +96,8 @@ async function main() {
   browser=await chromium.launch({channel:'chrome'});const context=await browser.newContext({viewport:{width:1440,height:1000}});
   const api=async(route,body)=>{const response=body===undefined?await context.request.get(origin+'/api/'+route):await context.request.post(origin+'/api/'+route,{headers:{Origin:origin},data:body});const data=await response.json();assert.equal(response.status(),200,`${route}: ${data.error||'failed'}`);return data;};
   await api('auth/login',{email:owner.email,password});
-  page=await context.newPage();page.setDefaultTimeout(15000);const errors=[];page.on('pageerror',error=>errors.push(error.message));
+  page=await context.newPage();page.setDefaultTimeout(15000);const errors=[];page.on('pageerror',error=>{errors.push(error.message);console.error(`Browser error at ${page.url()}: ${error.message}`);});
+  if(process.env.ADA_MCP_HYDRATION_ONLY==='1'){await exerciseHydration({browser,origin,owner,viewer,requester,password,output});return;}
   for(const width of [1440,390]) {
     await page.setViewportSize({width,height:1000});await page.goto(origin+'/?work=mcp-website');
     await page.getByRole('button',{name:'Edit details',exact:true}).click();

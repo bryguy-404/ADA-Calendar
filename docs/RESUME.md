@@ -1,3 +1,12 @@
+## Active release — November 30, 2026: hydration repair
+
+Bryan authorized investigating/fixing the hydration error and committing/pushing main. Implementation and local verification are complete on `codex/hydration-fix`, based on main 846851c. Push/release verification remains; record final release evidence in `.data/hydration-2026-11-30/` and update this status before closeout. Shared-library resolution is unregistered; no enrollment requested.
+
+- Reproduced the original hidden/Suspense-container vs app-shell mismatch twice in the full fictional Auth/SQL/browser/MCP workflow during server restarts. Added the canonical Next `loading.tsx` Suspense boundary with an accessible loading message. The identical full workflow now passes with zero page errors, including scheduling, idempotency, roles, isolation, history and notification-preference checks. No warning suppression or client-only rendering.
+- Independently reproduced 36/36 hydration failures when the browser timezone was Pacific/Auckland: date-only labels were being converted to the device's timezone, changing Nov30 to Dec1. Date-only formatting now explicitly uses UTC; actual session times still use workspace timezone. All 36 authenticated desktop/mobile owner/requester/viewer navigations now pass with zero page/console errors and retained streamed server-rendered content.
+- Eight boundary-date/timezone unit regressions pass (two failed on old code), all 1,505 unit/server tests pass, all 12 new demo browser scenarios pass, lint/types and production Webpack build pass. The first mobile test draft expected the desktop month grid; corrected it to account for the existing mobile agenda view, then reran all 12 successfully. CI gets the new browser tests automatically.
+- No database migration, data repair, Calendar mutation, credentials/provider-path change or real send. Installed adapter checkout stays db999014. Fresh production native read before release was version 898; preserve legitimate newer coordinator edits rather than replaying old 816/Becht work. Local fake users/workspaces were removed; stop only this task's local test stack/processes.
+
 ## Completed assignment — November 30, 2026: history timeout repair
 
 Assignment `2026-11-30/ada-calendar/fix-history-timeout-tonight`, authorized through Daily Coordination. The repair is live. Do not repeat the old diagnosis, backfill, release or Calendar edits.
