@@ -1,6 +1,6 @@
 /** Real local Auth/API/browser/SQL; fictional history only, no resets or sends. */
 import assert from 'node:assert/strict';
-import {createHash,randomUUID} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
 import {execFileSync,spawn} from 'node:child_process';
 import {mkdirSync,readFileSync,writeFileSync,openSync,closeSync} from 'node:fs';
 import {createServer} from 'node:net';
@@ -17,7 +17,6 @@ const root=fileURLToPath(new URL('../',import.meta.url)),origin='http://127.0.0.
 const output=path.join(root,'test-results/save-performance');mkdirSync(output,{recursive:true});
 const workspaceId=randomUUID(),password=randomUUID()+'Aa1!',email=`save-test-${randomUUID()}@example.invalid`;
 const checked=result=>{if(result.error)throw new Error(result.error.message);return result.data;};
-const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const typeFile=path.join(root,'next-env.d.ts'),originalTypes=readFileSync(typeFile,'utf8');
 let userId,child,browser,context,admin,page;
