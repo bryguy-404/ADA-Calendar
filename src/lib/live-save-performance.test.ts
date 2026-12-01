@@ -85,7 +85,7 @@ describe("bounded live reads and server-state reuse", () => {
     expect(loaded.events.filter(hasEventSnapshots)).toHaveLength(1);
     expect(loaded.sessions).toEqual(state.sessions);
     expect(loaded.events.map(activitySummary)).toEqual(ledger.map(activitySummary));
-    expect(queries.find(q => q.fields.includes("summary:"))?.fields).toContain("summary:body->summary");
+    expect(queries.find(q => q.fields.includes("summary:"))?.fields).toContain("summary:activity->summary");
     expect(queries.filter(q => q.fields === "body,operation_payload")).toEqual([
       expect.objectContaining({ limit: 1, filters: { workspace_id: state.workspaceId } }),
     ]);

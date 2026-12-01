@@ -1,3 +1,4 @@
+import { WorkspaceReadError } from "@/lib/server/workspace-read-error";
 import { pendingBookingCommands } from "@/lib/pending-bookings";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
@@ -95,7 +96,10 @@ export async function GET(req: NextRequest, ctx: RouteContext) {
       } });
     }
     return failure(new Error("Not found."), 404);
-  } catch (error) { return failure(error, error instanceof NoteAccessError ? 403 : 401); }
+  } catch (error) {
+    if (error instanceof WorkspaceReadError) return NextResponse.json({ code: error.code, error: error.message }, { status: 503, headers: { "Cache-Control": "private, no-store" } });
+    return failure(error, error instanceof NoteAccessError ? 403 : 401);
+  }
 }
 
 export async function POST(req: NextRequest, ctx: RouteContext) {
@@ -321,6 +325,7 @@ export async function POST(req: NextRequest, ctx: RouteContext) {
     }
     return failure(new Error("Not found."), 404);
   } catch (error) {
+    if (error instanceof WorkspaceReadError) return NextResponse.json({ code: error.code, error: error.message }, { status: 503, headers: { "Cache-Control": "private, no-store" } });
     if (error instanceof TaskContextError || error instanceof SchedulingError) return NextResponse.json({ code: error.code, error: error.message }, { status: error.status, headers: { "Cache-Control": "private, no-store" } });
     if (error instanceof NoteConflictError) return failure(error, 409);
     if (error instanceof NoteAccessError) return failure(error, 403);

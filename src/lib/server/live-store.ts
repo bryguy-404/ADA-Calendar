@@ -1,3 +1,4 @@
+import { workspaceRead } from "./workspace-read-error";
 import "server-only";
 import { randomUUID } from "node:crypto";
 import type { Actor, AppState, Attachment, Client, EmailDraft, PendingRequest, Priority, ScheduleProposal, ScheduleSnapshot, WorkActivity, WorkEvent, WorkspaceSettings } from "../types";
@@ -10,9 +11,9 @@ import type { AIOperationInput, AIOperationResult, PrivateAIOperation } from "./
 import { completedDayFromCommands, undoUnavailableReason } from "../undo";
 import { hasEventSnapshots } from "../work-activity";
 
-// Select JSON fields in PostgreSQL: removing snapshots after fetching body would
-// still transfer and parse every historical copy of the entire calendar.
-const activityFields = "id,operationId:operation_id,actorId:actor_id,version,actorName:body->>actorName,type:body->>type,summary:body->summary,itemIds:body->itemIds,createdAt:body->>createdAt,undoneBy:body->>undoneBy";
+// Read compact stored metadata. Extracting fields from body still decompresses
+// full calendar snapshots; retain those only for exact history/Undo reads.
+const activityFields = "id,operationId:operation_id,actorId:actor_id,version,actorName:activity->>actorName,type:activity->>type,summary:activity->summary,itemIds:activity->itemIds,createdAt:activity->>createdAt,undoneBy:activity->>undoneBy";
 
 function check(error: { message: string } | null, operation: string) {
   if (error) throw new Error(`${operation}: ${error.message}`);
@@ -27,23 +28,22 @@ function canonical(value: unknown): string {
 export async function getLiveState(actorId: string): Promise<AppState> {
   const actor = await assertLiveActor(actorId);
   const db = await getSupabaseServerClient();
-  const memberResult = await db.from("workspace_members").select("workspace_id").eq("user_id", actor.id).eq("active", true).single();
+  const memberResult = await workspaceRead("Read workspace membership", db.from("workspace_members").select("workspace_id").eq("user_id", actor.id).eq("active", true).single());
   check(memberResult.error, "Read workspace membership");
   const workspaceId = memberResult.data!.workspace_id as string;
   const result = await Promise.all([
-    db.rpc("read_schedule_snapshot"),
-    db.from("workspace_members").select("user_id,name,email,role").eq("workspace_id", workspaceId).eq("active", true),
-    db.from("work_events").select(activityFields).eq("workspace_id", workspaceId).order("version", { ascending: false }).limit(200),
-    db.from("pending_requests").select("body").eq("workspace_id", workspaceId).order("created_at", { ascending: false }).limit(200),
-    db.from("notifications").select("*").eq("workspace_id", workspaceId).order("created_at", { ascending: false }).limit(300),
-    db.from("attachments").select("*").eq("workspace_id", workspaceId).is("removed_at", null).eq("upload_status", "ready"),
-    db.from("email_drafts").select("*").eq("workspace_id", workspaceId).eq("author_id", actor.id).order("created_at", { ascending: false }).limit(100),
-    db.from("ai_usage").select("amount_usd").eq("workspace_id", workspaceId).gte("created_at", new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1)).toISOString()),
+    workspaceRead("Read schedule snapshot", db.rpc("read_schedule_snapshot")),
+    workspaceRead("Read workspace members", db.from("workspace_members").select("user_id,name,email,role").eq("workspace_id", workspaceId).eq("active", true)),
+    workspaceRead("Read activity summaries", db.from("work_events").select(activityFields).eq("workspace_id", workspaceId).order("version", { ascending: false }).limit(200)),
+    workspaceRead("Read pending requests", db.from("pending_requests").select("body").eq("workspace_id", workspaceId).order("created_at", { ascending: false }).limit(200)),
+    workspaceRead("Read notifications", db.from("notifications").select("*").eq("workspace_id", workspaceId).order("created_at", { ascending: false }).limit(300)),
+    workspaceRead("Read attachments", db.from("attachments").select("*").eq("workspace_id", workspaceId).is("removed_at", null).eq("upload_status", "ready")),
+    workspaceRead("Read email drafts", db.from("email_drafts").select("*").eq("workspace_id", workspaceId).eq("author_id", actor.id).order("created_at", { ascending: false }).limit(100)),
+    workspaceRead("Read AI usage", db.from("ai_usage").select("amount_usd").eq("workspace_id", workspaceId).gte("created_at", new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1)).toISOString())),
     // Only the latest event can be undone. Keep its exact snapshots for the UI;
     // older snapshots remain stored and are never loaded for ordinary saves.
-    db.from("work_events").select("body,operation_payload").eq("workspace_id", workspaceId).order("version", { ascending: false }).limit(1).maybeSingle(),
+    workspaceRead("Read latest undo snapshot", db.from("work_events").select("body,operation_payload").eq("workspace_id", workspaceId).order("version", { ascending: false }).limit(1).maybeSingle()),
   ]);
-  for (const row of result) check(row.error, "Read live workspace");
   const snapshot = result[0].data as ScheduleSnapshot | null;
   if (!snapshot || snapshot.workspaceId !== workspaceId) throw new Error("Your workspace is no longer available. Sign in again.");
   const latest = result[8].data;
