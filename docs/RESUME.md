@@ -1,3 +1,13 @@
+## In progress — December 3, 2026: requesters move their own work (built, NOT released)
+
+Bryan approved [TEAM_SCHEDULING_PLAN.md](TEAM_SCHEDULING_PLAN.md) in a Claude Code session on December 3 and said to start. Work is on local branch `claude/team-scheduling` (worktree `.data/team-scheduling` of the primary checkout), branched from `origin/main` at `0072c19`. **Nothing is committed, pushed, migrated in production or deployed. Bryan has not yet authorized a commit, push, production migration, release or any change to email mode.**
+
+- Built: Parts 1–3 of the plan. Details and contracts are in [MCP_COORDINATION.md](MCP_COORDINATION.md) under “Requesters move their own work”. `AGENTS.md` carries the changed requester rule.
+- Not started: Part 4, the hosted connector for Claude chat and Cowork. Open questions for it: the sign-in method Claude's custom connectors require, and which Claude plans Kyle and Willian use.
+- Release order when authorized: migration `20261203160000_requester_own_moves.sql` first, then the app, then rebuild and publish the Claude Code adapter as v1.4.0. The migration replaces `commit_schedule_transaction_as_actor`; compare it against the production definition before applying, in case production changed after `0072c19`.
+- Kyle and Willian only receive the new “what moved” email when production email is actually sending. Check the current mode and ask Bryan before changing it.
+- The local dedicated test stack (`ada-calendar-mcp-test`) has the new migration applied; the ordinary local `ada-calendar` database does not.
+
 ## Completed — November 30, 2026: hydration repair
 
 Bryan authorized investigating/fixing the hydration error and committing/pushing main. Application commit `3988fbc5b87c748327a3a13e435cc5bebea8b655` is on main and live in Railway deployment `95b794eb-73bf-4da1-afc4-ee80edad9e14` (SUCCESS). GitHub run `46570992369` completed successfully: all 1,505 unit/server tests, all 202 browser tests, lint/types, normal production build and portable adapter build passed. Local and live verification are complete. This follow-up changes release notes only; the tested application commit remains 3988fbc. Final evidence: `.data/hydration-2026-11-30/release.json`. Shared-library resolution is unregistered; no enrollment requested.

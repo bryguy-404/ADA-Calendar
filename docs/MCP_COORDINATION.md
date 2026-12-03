@@ -1,5 +1,19 @@
 # Daily work context coordination
 
+## Requesters move their own work — December 3, 2026 (built, not yet released)
+
+Bryan approved [TEAM_SCHEDULING_PLAN.md](TEAM_SCHEDULING_PLAN.md) on December 3. Parts 1–3 are implemented on branch `claude/team-scheduling`; Part 4 (hosted connector for Claude chat and Cowork) is not started. Nothing here is deployed until the migration and app are released.
+
+A requester may now move the booked hours of a task **they requested** from one day to another, into open time only. `prepare_schedule_change` accepts `change.kind: "move_own"` with up to ten `{ workItemId, fromDate, toDate, newDueDate? }` entries, saved as one change. It becomes ordinary `move_bookings` commands in the shared scheduler, so a move never displaces, resizes or re-plans anything else; a full destination day returns `cannot_fit` and saves nothing. `newDueDate` is required when the destination passes the task's deadline or target date, and is the only way a move changes a due date.
+
+Still refused for requesters, in the shared scheduler (`requesterMoveBlock`) and again in SQL (`commit_schedule_transaction_as_actor`): a teammate's or Bryan's work, protected or reserve sessions, bookings that have started, today's bookings of work Bryan has started today, software and manual-only work, and every other edit of existing work. New work that does not fit still becomes a pending request for Bryan; its preview now includes `blockedBy` (who holds the requested days) so the requester's Claude can offer other dates or a move of their own work first.
+
+`get_available_slots` lists each day's booked work with `requestedBy`, `dueDate`, `movableByYou` and `notMovableReason`. Previews return `whatMoves` and receipts return `whatMoved`: the same plain-language lines used in the email.
+
+The “what moved” email (`kind: "moved"`) is queued only when existing booked work was relocated by a requester's change, an approved request, or the Undo of either. Recipients: the actor, requesters whose task moved, and the owner; one row per person per event. It follows `workspace_members.receive_move_summaries` (default on), not `receive_updates`, so Kyle and Willian receive it with their other Calendar emails off. Production email mode is unchanged by this work.
+
+Migration `20261203160000_requester_own_moves.sql` adds the two columns and replaces `enqueue_notifications`, `claim_notifications`, `commit_schedule_transaction_as_actor` and `prepare_mcp_schedule`. The Claude Code adapter must be rebuilt as v1.4.0 for `move_own`; v1.3.0 keeps working for everything it already did.
+
 ## Requester access — November 23, 2026
 
 Kyle and Willian use their own active requester accounts through the portable Claude Code adapter. See [MCP_TEAMMATE_SETUP.md](MCP_TEAMMATE_SETUP.md) for installation/sign-in/recovery and [MCP_REQUESTER_RELEASE_2026-11-23.md](MCP_REQUESTER_RELEASE_2026-11-23.md) for implementation, verification and release evidence.

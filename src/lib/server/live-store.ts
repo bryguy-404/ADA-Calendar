@@ -3,7 +3,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import type { Actor, AppState, Attachment, Client, EmailDraft, PendingRequest, Priority, ScheduleProposal, ScheduleSnapshot, WorkActivity, WorkEvent, WorkspaceSettings } from "../types";
 import { planCommands, validateSchedule } from "../scheduler";
-import { buildCommitNotifications, buildDraftNotifications, buildRequestNotifications } from "./email";
+import { buildCommitNotifications, buildDraftNotifications, buildMoveNotifications, buildRequestNotifications } from "./email";
 import { assertLiveActor, requireOwner } from "./auth";
 import { getSupabaseAdminClient, getSupabaseServerClient } from "./supabase";
 import { assertReviewedProposal } from "./preview";
@@ -53,7 +53,7 @@ export async function getLiveState(actorId: string): Promise<AppState> {
     ...snapshot,
     actor, members: result[1].data!.map((row) => ({ id: row.user_id, name: row.name, email: row.email, role: row.role })),
     events, requests: result[3].data!.map((row) => row.body),
-    notifications: result[4].data!.map((n) => ({ id: n.id, eventId: n.event_id, recipient: n.recipient, recipientName: n.recipient_name, subject: n.subject, body: n.body, status: n.status, attempts: n.attempts, providerId: n.provider_id, createdAt: n.created_at, lastError: n.last_error })),
+    notifications: result[4].data!.map((n) => ({ id: n.id, eventId: n.event_id, recipient: n.recipient, recipientName: n.recipient_name, subject: n.subject, body: n.body, status: n.status, kind: n.kind ?? "update", attempts: n.attempts, providerId: n.provider_id, createdAt: n.created_at, lastError: n.last_error })),
     attachments: result[5].data!.map((a) => ({ id: a.id, workItemId: a.work_item_id, name: a.name, contentType: a.content_type, size: Number(a.size), path: a.path, uploadedBy: a.uploaded_by, createdAt: a.created_at, removedAt: a.removed_at })),
     emailDrafts: result[6].data!.map((d) => ({ id: d.id, authorId: d.author_id, itemId: d.item_id, subject: d.subject, body: d.body, status: d.status, createdAt: d.created_at })),
     aiUsageUsd: result[7].data!.reduce((sum, row) => sum + Number(row.amount_usd), 0), mode: "live",
@@ -67,7 +67,7 @@ function eventFor(state: AppState, proposal: ScheduleProposal, type = "schedule_
     after: { items: proposal.items, sessions: proposal.sessions, blocks: proposal.blocks }, undoneBy: null };
 }
 
-async function persist(state: AppState, proposal: ScheduleProposal, options: { requestId?: string; undoId?: string; type?: string } = {}) {
+async function persist(state: AppState, proposal: ScheduleProposal, options: { requestId?: string; undoId?: string; type?: string; undoOfTeamChange?: boolean } = {}) {
   if (proposal.commands.length === 1 && proposal.commands[0].type === "context_update") {
     const db = await getSupabaseServerClient();
     const { error } = await db.rpc("commit_task_context", { p_proposal: proposal });
@@ -75,7 +75,9 @@ async function persist(state: AppState, proposal: ScheduleProposal, options: { r
     return getLiveState(state.actor.id);
   }
   const event = eventFor(state, proposal, options.type);
-  const notifications = buildCommitNotifications(event, state);
+  // The move summary comes first: one email per person per change, and SQL keeps
+  // the first row for each recipient.
+  const notifications = [...buildMoveNotifications(event, state, { undoOfTeamChange: options.undoOfTeamChange }), ...buildCommitNotifications(event, state)];
   const db = await getSupabaseServerClient();
   const { error } = await db.rpc("commit_schedule", {
     p_proposal: proposal, p_event: event, p_notifications: notifications,
@@ -189,7 +191,8 @@ export async function undoLiveEvent(actor: Actor, eventId: string): Promise<AppS
   const invalid = validateSchedule({ ...state, ...event.before });
   if (invalid.length) throw new Error("The original schedule is no longer valid. Use a new scheduling instruction instead of undo.");
   const proposal: ScheduleProposal = { id: randomUUID(), operationId: `undo/${event.id}`, actorId: trusted.id, baseVersion: state.version, commands: [], status: "ready", requiresApproval: false, ...event.before, affectedItemIds: event.itemIds, summary: [`Undid: ${event.summary.join(" ")}`], conflicts: [], alternatives: [], createdAt: new Date().toISOString() };
-  return persist(state, proposal, { undoId: event.id, type: "schedule_undone" });
+  const undoOfTeamChange = event.type === "request_approved" || state.members.some(member => member.id === event.actorId && member.role === "requester");
+  return persist(state, proposal, { undoId: event.id, type: "schedule_undone", undoOfTeamChange });
 }
 
 export type LiveAdminAction =

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { Resend } from "resend";
 import type { Actor, AppState, EmailDraft, Notification, PendingRequest, WorkEvent, WorkItem, WorkSession } from "../types";
+import { addedWork, describeMoved, movedWork, slotLabel } from "../moved-work";
 
 const emailPattern = /^[^\s@<>\r\n]+@[^\s@<>\r\n]+\.[^\s@<>\r\n]+$/;
 const identity = (eventId: string, recipient: string) => createHash("sha256").update(`${eventId}\n${recipient.toLowerCase()}`).digest("hex");
@@ -58,6 +59,29 @@ export function buildCommitNotifications(event: WorkEvent, state: AppState, memb
   const body = [`${event.actorName} updated Bryan's workload.`, ...event.summary, ...details,
     "Project date spans show the active window. Only scheduled work sessions reserve capacity.", `Times shown in ${state.settings.timeZone}.`, `Change reference: ${event.id}`, ...(event.itemIds.length ? [] : [link()])].join("\n\n");
   return targets.map((member) => notification(event.id, member, `ADA Calendar · ${event.type === "undo" || event.type === "schedule_undone" ? "Change undone" : "Workload updated"}`, body, state, event.createdAt));
+}
+
+/** The "what moved" summary. Sent only when a requester's own change, an approved
+ * request, or the Undo of one of those relocated existing booked work. Routine
+ * owner edits keep using the ordinary update email. Returns [] when nothing moved.
+ * A separate member preference governs it, so it reaches people who turned the
+ * other Calendar emails off. */
+export function buildMoveNotifications(event: WorkEvent, state: AppState, options: { undoOfTeamChange?: boolean } = {}, members: Actor[] = state.members): Notification[] {
+  const actor = members.find(member => member.id === event.actorId);
+  const undo = event.type === "schedule_undone" || event.type === "undo";
+  if (!(actor?.role === "requester" || event.type === "request_approved" || undo && options.undoOfTeamChange)) return [];
+  const moved = movedWork(event.before, event.after, state.clients);
+  if (!moved.length) return [];
+  const added = addedWork(event.before, event.after, state.clients);
+  const owner = members.find(member => member.role === "owner");
+  const affected = new Set([...moved, ...added].map(work => work.requesterId).filter(Boolean));
+  const targets = recipients(members.filter(member => member.role !== "viewer" && (member.id === event.actorId || member.id === owner?.id || affected.has(member.id))));
+  const timeZone = state.settings.timeZone;
+  const body = [undo ? `${event.actorName} undid a calendar change, so this work moved back.` : `${event.actorName} changed Bryan's calendar and existing work moved.`,
+    ...(added.length ? ["New work added:", ...added.map(work => `${work.clientName} — ${work.title}\nBooked: ${work.sessions.map(slot => slotLabel(slot, timeZone)).join("; ") || "no time booked"}`)] : []),
+    "Work that moved:", ...describeMoved(moved, timeZone),
+    `Times shown in ${timeZone}.`, link(), `Change reference: ${event.id}`].join("\n\n");
+  return targets.map(member => ({ ...notification(`${event.id}\nmoved`, member, `ADA Calendar · ${undo ? "Work moved back" : "Work moved"}`, body, state, event.createdAt), eventId: event.id, kind: "moved" as const }));
 }
 
 export function buildRequestNotifications(request: PendingRequest, state: AppState): Notification[] {

@@ -82,7 +82,7 @@ describe("month group move authenticated transaction",()=>{
   });
   it.each([1,3])("rejects requester/viewer mutation authority (fixture %s)",async index=>{
     const before=await getDemoState(owner);vi.mocked(currentActor).mockResolvedValue(DEMO_MEMBERS[index]);const response=await send("commands",{commands:[move],operationId:"role-drag",action:"preview"});
-    if(index===1)expect((await response.json()).proposal.conflicts[0].code).toBe("forbidden");else expect(response.status).toBe(403);expect(await getDemoState(owner)).toEqual(before);
+    if(index===1)expect((await response.json()).proposal.conflicts[0].code).toBe("not_movable");else expect(response.status).toBe(403);expect(await getDemoState(owner)).toEqual(before);
   });
   it("refuses protected groups, malformed commands, and cross-origin changes without events",async()=>{
     await demoTransaction(state=>{state.sessions[1].protected=true;});const before=await getDemoState(owner);

@@ -20,6 +20,14 @@ The installer generates `claude-mcp.json` with absolute paths from **your** mach
 - “Find the exact client record for [client]. Don’t submit work yet.”
 - “Submit a new [client] task: [scope]. Estimated effort is two hours; book two hours between [date] and [date]. Materials: [links]. If it cannot fit, send a pending request for Bryan’s review.”
 
+**Moving your own work (needs adapter v1.4.0 or the hosted connector, once released).** You can move booked days of tasks you requested yourself, into open time:
+
+- “What is on Bryan’s calendar next Wednesday, and which of it can I move?”
+- “Move my [task] from Wednesday to Friday.” If that passes its due date, your Claude will ask you for the new due date.
+- “I need two hours Wednesday for a new [client] task. If it doesn’t fit, show me what I could move.”
+
+You cannot move a teammate’s or Bryan’s work, protected time, work Bryan already started today, or software work. A move never pushes anyone else’s work. When something of yours moves, you, Bryan and anyone affected get a short “what moved” email, and your Claude tells you the same list.
+
 Resolve ambiguous clients/dates first. The adapter prepares a review before submission. A **booked** receipt reserves time; **pending** means Bryan must review and no time or task was booked. **cannot_fit** means correct the indicated dates/effort first; nothing was submitted. A replay receipt describes the original submission, not another save. Scheduling does not authorize executing work or messaging anyone outside Calendar’s normal opted-in notifications.
 
 ## Update, remove and recover

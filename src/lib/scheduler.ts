@@ -723,6 +723,14 @@ function planBookingEdit(snapshot: ScheduleSnapshot, commands: WorkCommand[], no
       summary.push(`Resume ${item.title} when these hours are booked.`);
     }
     if (!liveItem(item)) return fail([conflict(item.status === "waiting" ? "booking_waiting" : "inactive_work", item.status === "waiting" ? `Confirm that “${item.title}” should resume when these hours are booked.` : `“${item.title}” is ${item.status}. This chat cannot reopen it.`, [item.id])]);
+    // A move never changes a due date silently. An explicit new due date is applied
+    // first, so the ordinary deadline checks below judge the move against it.
+    if ((command.type === "move_booking" || command.type === "move_bookings") && command.dueDate) {
+      if (command.dueDate < command.date) return fail([conflict("due_date_before_move", "The new due date cannot be earlier than the day the work moves to. Nothing moved.", [item.id])]);
+      if (item.deadline) item.deadline = command.dueDate;
+      if (item.targetDate || !item.deadline) item.targetDate = command.dueDate;
+      summary.push(`Due date for ${item.title} becomes ${command.dueDate}.`);
+    }
     const allowed = (date: string) => permitsDate(item, date);
     const totalsBefore = new Map<string, number>();
     for (const session of snapshot.sessions.filter(s => s.workItemId === item.id && planned(s))) {
@@ -870,6 +878,63 @@ function planBookingEdit(snapshot: ScheduleSnapshot, commands: WorkCommand[], no
   }
 }
 
+const isBookingMove = (command: WorkCommand): command is Extract<WorkCommand, { type: "move_booking" | "move_bookings" }> => command.type === "move_booking" || command.type === "move_bookings";
+
+/** Several clean booking moves saved as one change. Each step sees the previous
+ * step's result and still refuses to touch any other booking. All or nothing. */
+function planBookingMoves(snapshot: ScheduleSnapshot, commands: WorkCommand[], now: string, result: ScheduleProposal): ScheduleProposal {
+  if (commands.length > 10) return { ...result, status: "infeasible", conflicts: [conflict("too_many_moves", "Move at most ten booked days in one change.")] };
+  let current = snapshot;
+  const summary: string[] = [], affected = new Set<string>();
+  for (const [index, command] of commands.entries()) {
+    const step = planBookingEdit(current, [command], now, { ...result, operationId: index ? `${result.operationId}/${index}` : result.operationId,
+      commands: [command], items: clone(current.items), sessions: clone(current.sessions), blocks: clone(current.blocks) });
+    if (step.status !== "ready") return { ...result, status: "infeasible", conflicts: step.conflicts };
+    current = { ...current, items: step.items, sessions: step.sessions };
+    summary.push(...step.summary);
+    for (const id of step.affectedItemIds) affected.add(id);
+  }
+  return { ...result, items: current.items, sessions: current.sessions, affectedItemIds: [...affected], summary };
+}
+
+/** Why a requester may not move this booking, or null when they may. The same
+ * rule is enforced again in SQL; keep the two consistent. */
+export function requesterMoveBlock(snapshot: ScheduleSnapshot, session: WorkSession, actor: Actor, now: string): string | null {
+  const item = snapshot.items.find(candidate => candidate.id === session.workItemId);
+  if (!item || item.requesterId !== actor.id) return "You can move only work that you requested. Ask Bryan about anything else.";
+  if (item.category === "software" || item.workContext?.manualOnly) return "Software and manually flagged work stays under Bryan's control.";
+  if (!liveItem(item)) return "This work is not currently active.";
+  if (session.status !== "planned") return "Completed or cancelled bookings are history and cannot move.";
+  if (session.protected || session.usesReserve) return "This booking is protected time. Only Bryan can move it.";
+  if (instantMs(session.start) <= instantMs(now)) return "This booking has already started.";
+  const today = localDate(now, snapshot.settings.timeZone);
+  if (localDate(session.start, snapshot.settings.timeZone) === today && (item.status === "in_progress" || snapshot.sessions.some(other =>
+    other.workItemId === item.id && localDate(other.start, snapshot.settings.timeZone) === today
+      && (other.status === "completed" || other.status === "planned" && instantMs(other.start) <= instantMs(now)))))
+    return "Bryan has already started this work today, so today's bookings stay where they are.";
+  return null;
+}
+
+function requesterEditConflict(snapshot: ScheduleSnapshot, commands: WorkCommand[], actor: Actor, now: string): ScheduleConflict | null {
+  if (commands.every(command => command.type === "create")) return null;
+  if (!commands.every(isBookingMove)) return conflict("forbidden", "Requesters can submit new work or move bookings of their own tasks into open time. Other edits need Bryan.");
+  for (const command of commands.filter(isBookingMove)) {
+    const ids = command.type === "move_bookings" ? command.sessionIds : [command.sessionId];
+    let item: WorkItem | undefined;
+    for (const id of ids) {
+      const session = snapshot.sessions.find(candidate => candidate.id === id);
+      if (!session) return conflict("unknown_session", "One of these bookings no longer exists. Read the calendar again.");
+      const blocked = requesterMoveBlock(snapshot, session, actor, now);
+      if (blocked) return conflict("not_movable", blocked, [session.workItemId]);
+      item = snapshot.items.find(candidate => candidate.id === session.workItemId);
+    }
+    const due = [item?.deadline, item?.targetDate].filter((date): date is string => !!date).sort()[0];
+    if (item && due && command.date > due && !command.dueDate)
+      return conflict("due_date_required", `Moving “${item.title}” to ${command.date} passes its due date ${due}. Choose a new due date for it as part of this move. Nothing moved.`, [item.id]);
+  }
+  return null;
+}
+
 /** Pure, deterministic placement decisions. IDs identify the proposal; callers MUST
  * commit against baseVersion atomically and rerun this function after any version race. */
 export function planCommands(snapshot: ScheduleSnapshot, commands: WorkCommand[], actor: Actor, options: PlanOptions = {}): ScheduleProposal {
@@ -896,12 +961,16 @@ export function planCommands(snapshot: ScheduleSnapshot, commands: WorkCommand[]
   }
   const settingsErrors = settingsConflicts(snapshot, now);
   if (settingsErrors.length) return fail(settingsErrors);
-  if (actor.role !== "owner" && commands.some((command) => command.type !== "create")) return fail([conflict("forbidden", "Requesters can submit new work, but cannot edit existing work.")]);
+  if (actor.role !== "owner") {
+    const denied = requesterEditConflict(snapshot, commands, actor, now);
+    if (denied) return fail([denied]);
+  }
   if (actor.role !== "owner" && commands.some((command) => ("overrideProtected" in command && command.overrideProtected) || ("overrideDeadline" in command && command.overrideDeadline))) return fail([conflict("forbidden", "Only Bryan can authorize protected-time or deadline overrides.")]);
   if (actor.role !== "owner" && commands.some(command => command.type === "create" && command.sessions?.some(session => session.focusOverrideMinutes !== undefined))) return fail([conflict("forbidden", "Only Bryan can authorize a booking-specific shorter focus session.")]);
   if (commands.some(command => command.type === "complete_day")) return planDayCompletion(snapshot, commands, now, result);
   if (commands.some(command => command.type === "create" && command.bookingWindow && (command.smartFit || command.sessions !== undefined)))
     return fail([conflict("invalid_input", "Choose one initial booking method for each new task.")]);
+  if (commands.length > 1 && commands.every(isBookingMove)) return planBookingMoves(snapshot, commands, now, result);
   if (commands.some(isBookingEdit)) return planBookingEdit(snapshot, commands, now, result);
   if (commands.some(command => command.type === "reorder_day")) return planDayOrder(snapshot, commands, now, result);
   if (commands.some(command => command.type === "fit" || command.type === "create" && command.smartFit))
