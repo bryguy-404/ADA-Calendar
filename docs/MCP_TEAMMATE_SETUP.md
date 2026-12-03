@@ -40,3 +40,14 @@ Resolve ambiguous clients/dates first. The adapter prepares a review before subm
 - Stale preview: read availability again and prepare a new operation only after the API confirms the previous one was not applied. Uncertain/lost save response: retry the **identical commit arguments and operation ID** to reconcile it; do not create a new request. Keep operation ID/version/fingerprint in the chat until the result is confirmed. On a new chat without those values, check the browser’s work/request history before resubmitting.
 
 Each teammate must complete their own installation, sign-in and read verification. Shipping this package does not mean either teammate’s machine is configured.
+
+## Claude chat and Cowork (online connector — built, not yet released)
+
+Once Bryan turns the online connector on, nothing needs installing. Each person does this once:
+
+1. In Claude, open **Customize → Connectors → Add custom connector**.
+2. Name it `ADA Calendar` and paste the address Bryan sends (it ends in `/api/mcp`). On a Team plan an owner adds it first, then each person presses **Connect**.
+3. Claude opens ADA Calendar's sign-in page. Sign in with your own ADA Calendar email and password, then press **Approve**.
+
+After that the same prompts above work in regular Claude chat and in Cowork. You act as yourself: the same rules apply as in the Calendar and in Claude Code. To disconnect, remove the connector in Claude; Bryan can also remove your membership, which stops access at once.
+

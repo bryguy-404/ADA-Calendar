@@ -12,7 +12,11 @@ const config: NextConfig = {
     ] }, ...["/api/auth/:path*", "/auth/:path*"].map(source => ({ source, headers: [
       { key: "Referrer-Policy", value: "no-referrer" },
       { key: "Cache-Control", value: "private, no-store" },
-    ] }))];
+    ] })), { source: "/oauth/:path*", headers: [
+      // same-origin (not no-referrer) so the approval form still sends its Origin for the server's check.
+      { key: "Referrer-Policy", value: "same-origin" },
+      { key: "Cache-Control", value: "private, no-store" },
+    ] }];
   }
 };
 export default config;

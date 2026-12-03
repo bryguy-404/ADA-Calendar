@@ -19,6 +19,14 @@ const stateSchema = z.object({
   items: z.array(workItemSchema.strip()), sessions: z.array(sessionSchema.strip()), blocks: z.array(blockSchema),
   attachments: z.array(z.object({ id: idSchema, workItemId: idSchema, name: z.string(), contentType: z.string(), size: z.number().int().nonnegative(), path: z.string(), uploadedBy: idSchema, createdAt: z.string(), removedAt: z.string().nullable() })),
 });
+export const schedulingCodes = new Set(["stale_version", "operation_conflict", "prepare_required", "prepare_uncertain", "save_uncertain", "preview_changed", "schedule_conflict", "scope_violation", "preview_too_large", "invalid_task", "invalid_client", "invalid_requester", "invalid_session", "invalid_duration", "protected_session", "plan_changed", "invalid_effort", "invalid_booking", "cannot_fit"]);
+export const taskContextMessages: Record<string, string> = {
+  stale_version: "Calendar changed. Read the task again and review your intended patch before starting a new operation.",
+  operation_conflict: "Operation reconciliation failed. Retry only with the exact original patch, version and operation ID.",
+  workspace_mismatch: "This session belongs to another workspace.",
+  invalid_context: "The patch is invalid for this task. Waiting-reason edits require an already-waiting task.",
+  save_uncertain: "Save outcome unknown. Retry the exact same arguments and operation ID to reconcile; do not create a new operation.",
+};
 export function calendarOrigin(value: string, allowLocal = false): string {
   const url = new URL(value);
   if (url.username || url.password || url.search || url.hash || url.pathname !== "/" ||
@@ -73,7 +81,7 @@ function receiveCookies(headers: Headers, cookies: Record<string, string>) {
     else cookies[name] = value;
   }
 }
-function parseState(value: unknown): ReadState {
+export function parseState(value: unknown): ReadState {
   const parsed = stateSchema.safeParse(value);
   if (!parsed.success) throw new CalendarReadError("invalid_state", "Calendar did not return a valid live workspace. Demo mode is not accepted by this adapter.");
   // Only these selected fields survive parsing. Private notes/mail/events are never returned by tools.
@@ -117,8 +125,7 @@ export class CalendarReadClient {
       const { response, session } = await this.get(`/api/mcp-scheduling/${action}`, { actorId: pinned.actorId, workspaceId: pinned.workspaceId, input });
       const data = JSON.parse(new TextDecoder().decode(await boundedResponse(response, 200_000)));
       if (!response.ok) {
-        const codes = new Set(["stale_version", "operation_conflict", "prepare_required", "prepare_uncertain", "save_uncertain", "preview_changed", "schedule_conflict", "scope_violation", "preview_too_large", "invalid_task", "invalid_client", "invalid_requester", "invalid_session", "invalid_duration", "protected_session", "plan_changed", "invalid_effort", "invalid_booking", "cannot_fit"]);
-        if (codes.has(data.code) && typeof data.error === "string") throw new CalendarReadError(data.code, data.error.slice(0, 2000));
+        if (schedulingCodes.has(data.code) && typeof data.error === "string") throw new CalendarReadError(data.code, data.error.slice(0, 2000));
         throw new CalendarReadError("request_rejected", "Calendar rejected this request. Verify the exact IDs and typed arguments.");
       }
       if (data.source?.actorId !== session.actorId || data.source?.workspaceId !== session.workspaceId || data.source?.mode !== "live")
@@ -140,14 +147,7 @@ export class CalendarReadClient {
       const { response, session } = await this.get("/api/task-context", input);
       const data = JSON.parse(new TextDecoder().decode(await boundedResponse(response, 20_000_000)));
       if (!response.ok) {
-        const messages: Record<string, string> = {
-          stale_version: "Calendar changed. Read the task again and review your intended patch before starting a new operation.",
-          operation_conflict: "Operation reconciliation failed. Retry only with the exact original patch, version and operation ID.",
-          workspace_mismatch: "This session belongs to another workspace.",
-          invalid_context: "The patch is invalid for this task. Waiting-reason edits require an already-waiting task.",
-          save_uncertain: "Save outcome unknown. Retry the exact same arguments and operation ID to reconcile; do not create a new operation.",
-        };
-        if (messages[data.code]) throw new CalendarReadError(data.code, messages[data.code]);
+        if (taskContextMessages[data.code]) throw new CalendarReadError(data.code, taskContextMessages[data.code]);
         throw new CalendarReadError("save_uncertain", "The save could not be confirmed. Retry the exact same arguments and operation ID to reconcile safely.");
       }
       const state = parseState(data.state);

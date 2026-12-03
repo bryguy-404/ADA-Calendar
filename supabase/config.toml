@@ -35,6 +35,13 @@ additional_redirect_urls = ["http://localhost:3000/api/auth/callback", "http://1
 enable_signup = false
 minimum_password_length = 12
 
+# Lets a member connect their own Claude to the hosted connector (/api/mcp).
+# Local development registers test apps automatically; production settings are chosen in the dashboard.
+[auth.oauth_server]
+enabled = true
+authorization_url_path = "/oauth/consent"
+allow_dynamic_registration = true
+
 [auth.email]
 # Keep the email provider enabled for invited accounts; global signup remains disabled.
 enable_signup = true

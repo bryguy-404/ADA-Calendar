@@ -11,10 +11,13 @@ export function SignIn({
   setup = false,
   notice,
   noticeIsError = false,
+  returnTo,
 }: {
   setup?: boolean;
   notice?: string;
   noticeIsError?: boolean;
+  /** A fixed in-app path chosen by the server, never a value taken from the address bar. */
+  returnTo?: string;
 }) {
   const router = useRouter();
   const [email, setEmail] = useState("");
@@ -65,7 +68,7 @@ export function SignIn({
                 if (response.ok && data.ok === true) {
                   setPassword("");
                   navigating = true;
-                  router.replace("/");
+                  router.replace(returnTo ?? "/");
                   router.refresh();
                   return;
                 }

@@ -111,3 +111,12 @@ These do not block approval, but they could change details:
 Moving a task and adding a new task are two separate saves, not one. The scheduler's safe "move a booked day into open time" operation cannot be combined with creating work, and keeping them separate means a move can never push anyone else's work. In practice the requester's Claude moves their task first, then books the new one. Each move sends its own "what moved" summary.
 
 "One click" approval for a blocked request is two steps in the existing Requests screen: **Review with current schedule**, then **Approve this reviewed plan**. That screen already shows what would move. It was left as is.
+
+## How Part 4 was built
+
+- **Sign-in method confirmed.** The calendar's login provider (Supabase) has a built-in OAuth 2.1 server that Claude's custom connectors can use, so the fallback sign-in service was not needed. It is a beta feature of the provider and must be switched on in its dashboard.
+- **Claude plans.** Custom connectors are available on Free (one connector), Pro, Max, Team and Enterprise. On Team, an owner adds the connector and each member then connects.
+- **Off until switched on.** The connector answers "not found" until `ADA_MCP_CONNECTOR=enabled` is set on the hosted app.
+- **Cowork and Claude chat with a real Claude account are not verified yet.** Claude only connects to public HTTPS addresses, so this can only be tested after release. Local testing used a stand-in app going through the same sign-in, approval and tool calls.
+- Technical details are in [MCP_COORDINATION.md](MCP_COORDINATION.md) under "Hosted connector".
+
