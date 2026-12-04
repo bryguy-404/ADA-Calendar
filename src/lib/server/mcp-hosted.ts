@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { Actor } from "../types";
 import { idSchema } from "../schemas";
-import { boundedResponse, parseState, schedulingCodes, taskContextMessages } from "../mcp/client";
+import { boundedResponse, parseState, schedulingCodes, taskContextMessages, taskNoteMessages } from "../mcp/client";
 import { CalendarReadError, workById, type ReadState } from "../mcp/projection";
 import { SchedulingError } from "../mcp/scheduling-plan";
 import type { CalendarBackend } from "../mcp/server";
@@ -12,6 +12,8 @@ import { handleMcpScheduling } from "./mcp-scheduling";
 import { store } from "./service";
 import { getSupabaseServerClient } from "./supabase";
 import { saveTaskContext, TaskContextError } from "./task-context";
+import { taskNoteRequestSchema } from "../task-note";
+import { saveTaskNote } from "./task-note";
 import { createAttachmentDownloadUrl } from "./uploads";
 import { WorkspaceReadError } from "./workspace-read-error";
 
@@ -60,6 +62,20 @@ export function hostedCalendarBackend(actor: Actor, origin: string): CalendarBac
         if (error instanceof CalendarReadError) throw error;
         if (error instanceof TaskContextError && taskContextMessages[error.code]) throw new CalendarReadError(error.code, taskContextMessages[error.code]);
         throw new CalendarReadError("save_uncertain", "Save outcome unknown. Retry the exact same arguments and operation ID to reconcile; do not create a new operation.");
+      }
+    },
+    async addTaskNote(raw) {
+      const input = taskNoteRequestSchema.parse(raw);
+      if (actor.role !== "owner") throw new CalendarReadError("access_denied", "Only the owner can add task notes.");
+      try {
+        const saved = await saveTaskNote(actor, input, await live());
+        const receipt = z.object({ operationId: z.literal(input.operationId), workItemId: z.literal(input.workItemId),
+          outcome: z.enum(["committed", "replayed"]), notifications: z.literal("none") }).strict().parse(saved.receipt);
+        return { state: parseState(JSON.parse(JSON.stringify(saved.state))), receipt };
+      } catch (error) {
+        if (error instanceof CalendarReadError) throw error;
+        if (error instanceof TaskContextError && taskNoteMessages[error.code]) throw new CalendarReadError(error.code, taskNoteMessages[error.code]);
+        throw new CalendarReadError("save_uncertain", "Save outcome unknown. Retry the exact same note and operation ID to reconcile; do not create a new operation.");
       }
     },
     async attachment(readState, workItemId, attachmentId) {

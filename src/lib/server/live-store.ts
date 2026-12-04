@@ -103,6 +103,22 @@ export async function hasCommittedLiveOperation(actor: Actor, operationId: strin
   return true;
 }
 
+/** The saved commands of one of this account's committed operations, or null when none exists. */
+export async function committedLiveCommands(actor: Actor, operationId: string): Promise<ScheduleProposal["commands"] | null> {
+  const trusted = await assertLiveActor(actor);
+  const db = await getSupabaseServerClient();
+  const membership = await db.from("workspace_members").select("workspace_id").eq("user_id", trusted.id).eq("active", true).maybeSingle();
+  check(membership.error, "Read workspace membership");
+  if (!membership.data?.workspace_id) throw new Error("Your workspace is no longer available. Sign in again.");
+  const previous = await db.from("work_events").select("actor_id,operation_payload")
+    .eq("workspace_id", membership.data.workspace_id).eq("operation_id", operationId).maybeSingle();
+  check(previous.error, "Check committed operation");
+  if (!previous.data) return null;
+  if (previous.data.actor_id !== trusted.id || !Array.isArray(previous.data.operation_payload))
+    throw new Error("That operation id does not match this account and its saved commands. Its saved work was not repeated.");
+  return previous.data.operation_payload as ScheduleProposal["commands"];
+}
+
 export async function commitLiveProposal(actor: Actor, proposal: ScheduleProposal, serverState?: AppState): Promise<AppState> {
   const trusted = await assertLiveActor(actor);
   // Only the route's freshly read server state may be reused, never a request

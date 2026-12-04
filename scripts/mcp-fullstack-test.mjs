@@ -136,8 +136,8 @@ async function main() {
   const sessionFiles={};
   for(const actor of [owner,viewer,requester,other]){const file=path.join(privateDir,actor.id+'.json');await saveSession(file,await signIn(origin,actor.email,password,true));sessionFiles[actor.id]=file;}
   const before=await api('state'),beforeHash=hash(before),ownerMcp=await mcp(sessionFiles[owner.id]);
-  const listed=await ownerMcp.listTools();assert.deepEqual(listed.tools.map(tool=>tool.name).sort(),['commit_schedule_change','find_calendar_items','get_attachment','get_available_slots','get_day_agenda','get_work_item','prepare_schedule_change','update_task_context']);
-  assert.ok(listed.tools.every(tool=>tool.annotations.readOnlyHint===(!['update_task_context','prepare_schedule_change','commit_schedule_change'].includes(tool.name))&&tool.annotations.destructiveHint===false));
+  const listed=await ownerMcp.listTools();assert.deepEqual(listed.tools.map(tool=>tool.name).sort(),['add_task_note','commit_schedule_change','find_calendar_items','get_attachment','get_available_slots','get_day_agenda','get_work_item','prepare_schedule_change','update_task_context']);
+  assert.ok(listed.tools.every(tool=>tool.annotations.readOnlyHint===(!['add_task_note','update_task_context','prepare_schedule_change','commit_schedule_change'].includes(tool.name))&&tool.annotations.destructiveHint===false));
   const agenda=await call(ownerMcp,'get_day_agenda',{date});
   assert.equal(agenda.needsClassification[0].workItemId,'mcp-website');assert.equal(agenda.needsClassification[0].category,'it');assert.equal(agenda.needsClassification[0].coordination.automaticExecutionAllowed,false);
   assert.equal(agenda.manualWork[0].workItemId,'mcp-software');assert.equal(agenda.websiteWork.length,0);

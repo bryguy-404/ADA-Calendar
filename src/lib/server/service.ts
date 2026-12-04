@@ -1,8 +1,8 @@
 import "server-only";
 import { cookies } from "next/headers";
-import { demoActor, demoEnabled, getDemoState, commitDemoProposal, submitDemoRequest, resolveDemoRequest, undoDemoEvent, mutateDemoAdmin, beginDemoAIOperation, finishDemoAIOperation, getDemoAIOperation, hasCommittedDemoOperation } from "./demo-store";
+import { demoActor, demoEnabled, getDemoState, commitDemoProposal, submitDemoRequest, resolveDemoRequest, undoDemoEvent, mutateDemoAdmin, beginDemoAIOperation, finishDemoAIOperation, getDemoAIOperation, hasCommittedDemoOperation, committedDemoCommands } from "./demo-store";
 import { getLiveActor } from "./auth";
-import { getLiveState, commitLiveProposal, submitLiveRequest, resolveLiveRequest, undoLiveEvent, mutateLiveAdmin, beginLiveAIOperation, finishLiveAIOperation, getLiveAIOperation, hasCommittedLiveOperation } from "./live-store";
+import { getLiveState, commitLiveProposal, submitLiveRequest, resolveLiveRequest, undoLiveEvent, mutateLiveAdmin, beginLiveAIOperation, finishLiveAIOperation, getLiveAIOperation, hasCommittedLiveOperation, committedLiveCommands } from "./live-store";
 
 export { demoEnabled };
 export async function currentActor() {
@@ -11,6 +11,7 @@ export async function currentActor() {
 export const store = {
   getState: async (...args: Parameters<typeof getLiveState>) => demoEnabled() ? getDemoState(demoActor(args[0])) : getLiveState(...args),
   hasCommittedOperation: async (...args: Parameters<typeof hasCommittedLiveOperation>) => demoEnabled() ? hasCommittedDemoOperation(...args) : hasCommittedLiveOperation(...args),
+  committedCommands: async (...args: Parameters<typeof committedLiveCommands>) => demoEnabled() ? committedDemoCommands(...args) : committedLiveCommands(...args),
   commit: async (...args: Parameters<typeof commitLiveProposal>) => demoEnabled() ? commitDemoProposal(args[0], args[1]) : commitLiveProposal(...args),
   request: async (...args: Parameters<typeof submitLiveRequest>) => demoEnabled() ? submitDemoRequest(args[0], args[1], args[2]) : submitLiveRequest(...args),
   resolve: async (...args: Parameters<typeof resolveLiveRequest>) => demoEnabled() ? resolveDemoRequest(...args) : resolveLiveRequest(...args),

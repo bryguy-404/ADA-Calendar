@@ -22,6 +22,9 @@ export const scheduleIntentSchema = z.discriminatedUnion("kind", [
     start: instantSchema, end: instantSchema, overrideProtected: z.boolean().default(false) }).strict()).min(1).max(20)
     .refine(v => new Set(v.map(m => m.sessionId)).size === v.length, "Identify each session once.") }).strict(),
   z.object({ kind: z.literal("ongoing"), workItemId: idSchema, unknownEffort: z.boolean().default(false) }).strict(),
+  // More work was added to a known-estimate task: total and remaining grow together.
+  z.object({ kind: z.literal("add_effort"), workItemId: idSchema, addMinutes: z.number().int().min(15).max(6000).multipleOf(15),
+    booking: booking.optional() }).strict(),
   // Move the booked hours of the signed-in person's own tasks from one day to another,
   // into open time only. newDueDate is required when a move passes the task's due date.
   z.object({ kind: z.literal("move_own"), moves: z.array(z.object({ workItemId: idSchema, fromDate: dateSchema, toDate: dateSchema,

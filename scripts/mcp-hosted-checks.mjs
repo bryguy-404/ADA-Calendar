@@ -70,9 +70,9 @@ export async function exerciseHosted(options) {
   assert.equal(await connect(requester,{decision:'Cancel'}),null,'Cancel must return no code.');
   const ownerTokens=await connect(owner),requesterTokens=await connect(requester,{signInOnPage:true});
   const ownerClient=await hosted(ownerTokens.access_token),requesterClient=await hosted(requesterTokens.access_token);
-  const all=['commit_schedule_change','find_calendar_items','get_attachment','get_available_slots','get_day_agenda','get_work_item','prepare_schedule_change','update_task_context'];
+  const all=['add_task_note','commit_schedule_change','find_calendar_items','get_attachment','get_available_slots','get_day_agenda','get_work_item','prepare_schedule_change','update_task_context'];
   assert.deepEqual((await ownerClient.listTools()).tools.map(tool=>tool.name).sort(),all);
-  assert.deepEqual((await requesterClient.listTools()).tools.map(tool=>tool.name).sort(),all.filter(name=>name!=='update_task_context'),'Requesters see only tools they can use.');
+  assert.deepEqual((await requesterClient.listTools()).tools.map(tool=>tool.name).sort(),all.filter(name=>!['add_task_note','update_task_context'].includes(name)),'Requesters see only tools they can use.');
   const bundle=await call(ownerClient,'get_work_item',{workItemId:'mcp-website'});
   assert.equal(bundle.source.mode,'live');assert.equal(bundle.source.origin,origin);assert.equal(bundle.source.workspaceId,workspaceId);
   const text=bundle.materials.find(file=>file.contentType==='text/markdown');

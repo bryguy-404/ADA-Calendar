@@ -119,7 +119,7 @@ export function assertScope(state: AppState, proposal: ScheduleProposal, input: 
     const after = afterSessions.get(session.id);
     if (!moved.has(session.id) && canonical(after) !== canonical(session)) throw new SchedulingError("scope_violation", "This would move or remove an unrequested booking or history.");
   }
-  if (change.kind === "reschedule" || change.kind === "ongoing") {
+  if (change.kind === "reschedule" || change.kind === "ongoing" || change.kind === "add_effort" && !change.booking) {
     if (proposal.sessions.length !== state.sessions.length) throw new SchedulingError("scope_violation", "This would add or remove bookings outside the request.");
   }
   if (change.kind === "ongoing") {
@@ -127,6 +127,14 @@ export function assertScope(state: AppState, proposal: ScheduleProposal, input: 
     const allowed = new Set(["timelineMode", "windowEnd", "updatedAt", ...(change.unknownEffort ? ["estimatedMinutes", "remainingMinutes", "forecastDate"] : [])]);
     for (const key of Object.keys(before) as (keyof WorkItem)[]) if (!allowed.has(key) && canonical(before[key]) !== canonical(after[key]))
       throw new SchedulingError("scope_violation", `Ongoing visibility must preserve ${key}.`);
+  }
+  if (change.kind === "add_effort") {
+    const before = state.items.find(i => i.id === change.workItemId)!, after = proposal.items.find(i => i.id === change.workItemId)!;
+    const allowed = new Set(["estimatedMinutes", "remainingMinutes", "forecastDate", "updatedAt", ...(change.booking ? ["status", "blockedReason", "dailyPlan"] : [])]);
+    for (const key of new Set([...Object.keys(before), ...Object.keys(after)]) as Set<keyof WorkItem>) if (!allowed.has(key) && canonical(before[key]) !== canonical(after[key]))
+      throw new SchedulingError("scope_violation", `Adding effort must preserve ${key}.`);
+    if (after.estimatedMinutes !== before.estimatedMinutes! + change.addMinutes || after.remainingMinutes !== before.remainingMinutes! + change.addMinutes)
+      throw new SchedulingError("scope_violation", "Total and remaining effort must each grow by exactly the added minutes.");
   }
   const diff = exactDiff(state, proposal);
   if (diff.sessions.length > 60 || Buffer.byteLength(JSON.stringify(diff)) > 60_000) throw new SchedulingError("preview_too_large", "Split this into smaller scheduling operations.");
@@ -136,7 +144,7 @@ export function preparePlan(state: AppState, actor: Actor, input: PrepareSchedul
   const change = input.change;
   assertRequesterInput(actor, input);
   const getItem = (id: string) => { const item = state.items.find(i => i.id === id); if (!item || ["completed", "cancelled"].includes(item.status)) throw new SchedulingError("invalid_task", "Choose an existing active task."); return item; };
-  let commands: WorkCommand[];
+  let commands: WorkCommand[], effort: { estimatedMinutes: number; remainingMinutes: number } | undefined;
   if (change.kind === "create") {
     if (!state.clients.some(c => c.id === change.task.clientId)) throw new SchedulingError("invalid_client", "Discover and use an exact existing client ID.");
     const requester = change.task.requesterId === null ? null : state.members.find(m => m.id === (change.task.requesterId ?? actor.id));
@@ -157,6 +165,15 @@ export function preparePlan(state: AppState, actor: Actor, input: PrepareSchedul
       if (original.protected && !move.overrideProtected) throw new SchedulingError("protected_session", "Moving this protected session needs explicit owner override.");
       return { type: "move", ...move };
     });
+  } else if (change.kind === "add_effort") {
+    const item = getItem(change.workItemId);
+    if (item.estimatedMinutes === null || item.remainingMinutes === null)
+      throw new SchedulingError("invalid_effort", "This task has no effort estimate, so it can already be booked without adding effort. Use book.", 400);
+    if (item.remainingMinutes + change.addMinutes > 100_000) throw new SchedulingError("invalid_effort", "The added hours exceed the supported remaining-effort total.", 400);
+    effort = { estimatedMinutes: item.estimatedMinutes + change.addMinutes, remainingMinutes: item.remainingMinutes + change.addMinutes };
+    commands = [{ type: "update", itemId: item.id, patch: effort }];
+    // Pin today's bookings so a larger estimate never books time that was not requested.
+    if (item.status !== "waiting") commands.push({ type: "schedule", itemId: item.id, sessions: state.sessions.filter(s => s.workItemId === item.id && s.status === "planned") });
   } else if (change.kind === "move_own") {
     // Resolve each task-day to its exact current bookings so the saved command is stable.
     commands = change.moves.map(move => {
@@ -174,6 +191,14 @@ export function preparePlan(state: AppState, actor: Actor, input: PrepareSchedul
   }
   const plan = (cmds: WorkCommand[]) => withReviewFingerprint(planCommands(state, cmds, actor, { operationId: input.operationId, now, approveDisplacement: false }));
   let proposal = plan(commands);
+  if (change.kind === "add_effort" && change.booking) {
+    // The shared scheduler fits new time as its own step: first the larger estimate with
+    // today's bookings pinned, then the requested booking against that result.
+    if (proposal.status !== "ready" || proposal.requiresApproval) assertScope(state, proposal, input);
+    const raised: AppState = { ...state, items: proposal.items, sessions: proposal.sessions, blocks: proposal.blocks };
+    const fitted = withReviewFingerprint(planCommands(raised, [{ type: "fit", itemId: change.workItemId, request: change.booking }], actor, { operationId: input.operationId, now, approveDisplacement: false }));
+    proposal = { ...fitted, commands: proposal.commands };
+  }
   if (change.kind === "move_own") return { proposal, diff: assertMoveScope(state, proposal, change), outcome: "booked" as const };
   if (actor.role === "requester" && proposal.status !== "ready") {
     if (!proposal.conflicts.length || proposal.conflicts.some(c => c.code !== "smart_fit_capacity"))
@@ -183,12 +208,12 @@ export function preparePlan(state: AppState, actor: Actor, input: PrepareSchedul
   assertScope(state, proposal, input);
   // Freeze smart-fit placements into explicit shared-scheduler commands. IDs and exact
   // placements then survive a restarted adapter, server process, or lost response.
-  if (change.kind === "book" || change.kind === "create" && change.booking) {
-    const id = change.kind === "book" ? change.workItemId : input.operationId;
+  if (change.kind === "book" || (change.kind === "create" || change.kind === "add_effort") && change.booking) {
+    const id = change.kind === "create" ? input.operationId : change.workItemId;
     const after = proposal.items.find(i => i.id === id)!;
     const sessions = proposal.sessions.filter(s => s.workItemId === id && s.status === "planned");
     commands = change.kind === "create" ? [{ type: "create", item: after, sessions }] : [
-      { type: "update", itemId: id, patch: { status: after.status, blockedReason: after.blockedReason, ...(after.dailyPlan ? { dailyPlan: after.dailyPlan } : {}) } },
+      { type: "update", itemId: id, patch: { ...effort, status: after.status, blockedReason: after.blockedReason, ...(after.dailyPlan ? { dailyPlan: after.dailyPlan } : {}) } },
       { type: "schedule", itemId: id, sessions },
     ];
     const frozen = plan(commands);
