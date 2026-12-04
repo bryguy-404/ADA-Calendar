@@ -1,6 +1,6 @@
 # Daily work context coordination
 
-## Hosted connector for Claude chat and Cowork — December 3, 2026 (built, not yet released)
+## Hosted connector for Claude chat and Cowork — live December 4, 2026 (awaiting first real Claude sign-in)
 
 Part 4 of [TEAM_SCHEDULING_PLAN.md](TEAM_SCHEDULING_PLAN.md). One address on the existing app, `/api/mcp`, serves the same tools as the Claude Code adapter to Claude chat, Claude Desktop and Cowork. Nothing is installed on the member's computer.
 
@@ -12,7 +12,7 @@ Part 4 of [TEAM_SCHEDULING_PLAN.md](TEAM_SCHEDULING_PLAN.md). One address on the
 - **Limits.** 200 KB request bodies, 120 calls a minute per member (in memory, per app instance), JSON responses only, no sessions kept between calls.
 - **Known limits of the sign-in service.** Its tokens are the member's ordinary Supabase access tokens (audience `authenticated`); they are not bound to this endpoint's address, and scopes do not narrow database access. A connected app therefore holds the same access the member's browser session has. Row-level security is the boundary, as it already is for the browser.
 
-Release needs, in this order and each with Bryan's authorization: (1) the Part 1–3 migration and app; (2) in the Supabase dashboard, Authentication → OAuth Server: enable it, set the authorization path to `/oauth/consent`, confirm the Site URL is the production app address, and either allow dynamic registration or register one Claude app with redirect `https://claude.ai/api/mcp/auth_callback` and give members its client ID; (3) set `ADA_MCP_CONNECTOR=enabled` on Railway; (4) Bryan connects first and verifies in Claude chat and in Cowork before Kyle or Willian are told. Local development uses `[auth.oauth_server]` in `supabase/config.toml`.
+Production uses one manually registered public OAuth app named `Claude`; dynamic registration is off by Bryan's decision, so members enter its client ID when adding the connector (see MCP_TEAMMATE_SETUP.md). Original release checklist: (1) the Part 1–3 migration and app; (2) in the Supabase dashboard, Authentication → OAuth Server: enable it, set the authorization path to `/oauth/consent`, confirm the Site URL is the production app address, and either allow dynamic registration or register one Claude app with redirect `https://claude.ai/api/mcp/auth_callback` and give members its client ID; (3) set `ADA_MCP_CONNECTOR=enabled` on Railway; (4) Bryan connects first and verifies in Claude chat and in Cowork before Kyle or Willian are told. Local development uses `[auth.oauth_server]` in `supabase/config.toml`.
 
 Verified locally by `scripts/mcp-hosted-checks.mjs` inside `npm run test:mcp-fullstack` (`ADA_MCP_HOSTED_ONLY=1` runs just this part). Not yet verified: a real Claude account from Claude chat or Cowork, which needs the public release.
 

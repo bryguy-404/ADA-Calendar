@@ -41,13 +41,13 @@ Resolve ambiguous clients/dates first. The adapter prepares a review before subm
 
 Each teammate must complete their own installation, sign-in and read verification. Shipping this package does not mean either teammate’s machine is configured.
 
-## Claude chat and Cowork (online connector — built, not yet released)
+## Claude chat and Cowork (online connector)
 
-Once Bryan turns the online connector on, nothing needs installing. Each person does this once:
+Nothing needs installing. Each person does this once:
 
-1. In Claude, open **Customize → Connectors → Add custom connector**.
-2. Name it `ADA Calendar` and paste the address Bryan sends (it ends in `/api/mcp`). On a Team plan an owner adds it first, then each person presses **Connect**.
-3. Claude opens ADA Calendar's sign-in page. Sign in with your own ADA Calendar email and password, then press **Approve**.
+1. In Claude, open **Customize → Connectors → Add custom connector**. On a Team plan an owner adds it first, then each person presses **Connect**.
+2. Name: `ADA Calendar`. Address: `https://ada-calendar-production.up.railway.app/api/mcp`
+3. Under the sign-in options choose **Use your own OAuth client** and paste this Client ID (leave the secret empty): `a4c98b8e-395e-4dbd-8b49-1d2a54eb96a6`
+4. Claude opens ADA Calendar's sign-in page. Sign in with your own ADA Calendar email and password, then press **Approve**.
 
 After that the same prompts above work in regular Claude chat and in Cowork. You act as yourself: the same rules apply as in the Calendar and in Claude Code. To disconnect, remove the connector in Claude; Bryan can also remove your membership, which stops access at once.
-
