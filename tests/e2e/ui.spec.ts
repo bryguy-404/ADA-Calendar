@@ -257,7 +257,8 @@ test("stale approval cannot move work and a fresh review recovers without losing
 });
 
 test("multi-day request approval keeps its original range flexible and leaves the submitted request unchanged", async ({ page }) => {
-  const { work, entry, pending } = await pendingDisplacement(page.request, "E2E bounded multi-day request", 91, true);
+  // Its second day is the next workday; 98 keeps both days clear of other tests' dates on every weekday (91 met +94 on Fridays).
+  const { work, entry, pending } = await pendingDisplacement(page.request, "E2E bounded multi-day request", 98, true);
   await page.goto("/");
   await page.getByRole("navigation").getByRole("button", { name: /^Requests/ }).click();
   await page.locator("article.request-card").filter({ hasText: work.title }).getByRole("button", { name: "Review with current schedule" }).click();

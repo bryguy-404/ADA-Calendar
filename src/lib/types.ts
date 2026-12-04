@@ -66,9 +66,10 @@ export type WorkCommand =
   /** Existing sessions only, in their requested chronological order on one day. */
   | { type: "reorder_day"; date: string; sessionIds: string[]; overrideProtected?: boolean }
   | { type: "resize_booking"; sessionId: string; minutes: number; overrideProtected?: boolean }
-  | { type: "move_booking"; sessionId: string; date: string; minutes?: number; startTime?: string; overrideProtected?: boolean }
+  /** dueDate explicitly re-dates the moved project; a move never changes a due date silently. */
+  | { type: "move_booking"; sessionId: string; date: string; minutes?: number; startTime?: string; overrideProtected?: boolean; dueDate?: string }
   /** Move one project's booked day, splitting into openings while preserving its total. */
-  | { type: "move_bookings"; sessionIds: string[]; date: string }
+  | { type: "move_bookings"; sessionIds: string[]; date: string; dueDate?: string }
   | { type: "add_booking"; itemId: string; request: SmartFitRequest }
   | { type: "set_day_hours"; itemId: string; days: { date: string; minutes: number }[]; overrideProtected?: boolean }
   | { type: "update"; itemId: string; patch: Partial<WorkItem>; overrideProtected?: boolean; overrideDeadline?: boolean }
@@ -113,6 +114,8 @@ export interface PendingRequest {
 export interface Notification {
   id: string; eventId: string; recipient: string; recipientName: string; subject: string; body: string;
   status: "queued" | "captured" | "sent" | "delivered" | "failed" | "uncertain" | "bounced";
+  /** "moved" is the what-moved summary; it has its own member preference. */
+  kind?: "update" | "moved";
   attempts: number; providerId: string | null; createdAt: string; lastError: string | null;
 }
 export interface Attachment {

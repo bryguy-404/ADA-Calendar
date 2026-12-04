@@ -59,7 +59,7 @@ describe("add_effort scheduling intent", () => {
     const done = structuredClone(state); done.items[0].status = "completed";
     expect(() => preparePlan(done, done.actor, input({ kind: "add_effort", workItemId: "website", addMinutes: 60 }), now)).toThrow(/existing active task/);
     const requester = state.members.find(m => m.role === "requester")!;
-    expect(() => preparePlan(state, requester, input({ kind: "add_effort", workItemId: "website", addMinutes: 60 }), now)).toThrow(/Requesters can create new work only/);
+    expect(() => preparePlan(state, requester, input({ kind: "add_effort", workItemId: "website", addMinutes: 60 }), now)).toThrow(/Requesters can create new work/);
     for (const addMinutes of [0, -30, 20, 6015]) expect(() => input({ kind: "add_effort", workItemId: "website", addMinutes })).toThrow();
     expect(() => input({ kind: "add_effort", workItemId: "website", addMinutes: 60, remainingMinutes: 0 })).toThrow();
   });
