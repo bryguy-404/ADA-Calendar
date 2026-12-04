@@ -43,9 +43,12 @@ async function showDate(page: Page, snapshot: AppState, date: string, width = 14
   await page.goto("/");
   if (width <= 760) await expect(page.getByRole("button", { name: "agenda", exact: true })).toHaveClass(/active/);
   // Initial rendering uses the server date; navigate to the simulated date.
-  await page.getByRole("button", { name: "Today", exact: true }).click();
-  await page.getByRole("button", { name: "month", exact: true }).click();
-  await expect(day(page, date)).toBeVisible();
+  // A click that lands before the page is interactive does nothing, so retry until the simulated month shows.
+  await expect(async () => {
+    await page.getByRole("button", { name: "Today", exact: true }).click();
+    await page.getByRole("button", { name: "month", exact: true }).click();
+    await expect(day(page, date)).toBeVisible({ timeout: 1500 });
+  }).toPass({ timeout: 15_000 });
   await page.getByRole("button", { name: "day", exact: true }).click();
   await expect(page.getByRole("button", { name: "day", exact: true })).toHaveClass(/active/);
 }
