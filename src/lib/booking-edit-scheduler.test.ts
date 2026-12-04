@@ -204,8 +204,12 @@ describe("explicit booking edits without project edits",()=>{
     const future=plan(snapshot,add(60,date),at("11:07")); ready(snapshot,future); expect(future.sessions[1].start).toBe(at("11:15")); expect(future.sessions[1].end).toBe(at("12:00")); expect(future.sessions[2].start).toBe(at("12:30"));
     snapshot.sessions[0].status="completed"; expect(plan(snapshot,resize(60)).conflicts[0].code).toBe("historical_session");
   });
-  it.each(["requester","viewer"] as const)("rejects %s booking edits",role=>{
-    for(const command of [resize(60),move(),add()]) expect(plan(state(),command,now,{...owner,role}).conflicts[0].code).toBe("forbidden");
+  it("rejects viewer booking edits and every requester edit except moving their own booking",()=>{
+    for(const command of [resize(60),move(),add()]) expect(plan(state(),command,now,{...owner,role:"viewer"}).conflicts[0].code).toBe("forbidden");
+    for(const command of [resize(60),add()]) expect(plan(state(),command,now,{...owner,role:"requester"}).conflicts[0].code).toBe("forbidden");
+    // A requester may move only work they requested, into open time.
+    const own=state(); expect(plan(own,move(),now,{...owner,role:"requester"}).status).toBe("ready");
+    expect(plan(state(),move(),now,{...owner,id:"another-requester",role:"requester"}).conflicts[0].code).toBe("not_movable");
   });
   it("rejects requester-forged short-focus metadata on new work",()=>{
     const snapshot=state(); snapshot.items=[];snapshot.sessions=[];

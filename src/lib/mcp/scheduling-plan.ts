@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import type { Actor, AppState, ScheduleProposal, WorkCommand, WorkItem } from "../types";
-import { dayOpenings, planCommands } from "../scheduler";
-import { addDays, minutesBetween } from "../time";
+import type { Actor, AppState, ScheduleProposal, WorkCommand, WorkItem, WorkSession } from "../types";
+import { dayOpenings, planCommands, requesterMoveBlock } from "../scheduler";
+import { addDays, localDate, minutesBetween } from "../time";
+import { describeMoved, movedWork } from "../moved-work";
 import { defaultWorkPriority, newWorkItem } from "../work";
 import { withReviewFingerprint } from "../server/preview";
 import { availabilitySchema, discoverySchema, type PrepareScheduleInput } from "./scheduling-contract";
@@ -34,8 +35,55 @@ export function discover(state: AppState, raw: unknown) {
 }
 export function availableSlots(state: AppState, raw: unknown, now = new Date().toISOString()) {
   const input = availabilitySchema.parse(raw), days = [];
-  for (let date = input.startDate; date <= input.endDate; date = addDays(date, 1)) days.push({ date, openings: dayOpenings(state, date, now) });
-  return { source: source(state), days, note: "Open capacity only; task limits and saved version are checked again during prepare and commit." };
+  for (let date = input.startDate; date <= input.endDate; date = addDays(date, 1)) days.push({ date, openings: dayOpenings(state, date, now), booked: dayBookings(state, date, now) });
+  return { source: source(state), days, note: "Open capacity only; task limits and saved version are checked again during prepare and commit. booked lists the work already on each day: movableByYou marks bookings the signed-in person may move to another day with a move_own change. Anything else needs Bryan." };
+}
+/** Who holds each day's booked time, and whether the signed-in person may move it. */
+export function dayBookings(state: AppState, date: string, now = new Date().toISOString()) {
+  const zone = state.settings.timeZone, groups = new Map<string, WorkSession[]>();
+  for (const session of state.sessions) if (session.status === "planned" && Date.parse(session.end) > Date.parse(now) && localDate(session.start, zone) === date)
+    groups.set(session.workItemId, [...(groups.get(session.workItemId) ?? []), session]);
+  return [...groups].flatMap(([workItemId, sessions]) => {
+    const item = state.items.find(candidate => candidate.id === workItemId);
+    if (!item) return [];
+    const blocked = state.actor.role === "owner" ? null : state.actor.role !== "requester" ? "Viewers cannot move work."
+      : sessions.map(session => requesterMoveBlock(state, session, state.actor, now)).find(reason => reason) ?? null;
+    return [{ workItemId, title: item.title, clientName: state.clients.find(client => client.id === item.clientId)?.name ?? "Client",
+      requestedBy: item.requestedBy, minutes: sessions.reduce((sum, session) => sum + minutesBetween(session.start, session.end), 0),
+      dueDate: item.deadline ?? item.targetDate ?? null, movableByYou: !blocked, ...(blocked ? { notMovableReason: blocked } : {}) }];
+  }).sort((a, b) => a.workItemId.localeCompare(b.workItemId));
+}
+/** A move may change only the named tasks' dates and their bookings. Everything else stays byte-identical. */
+function assertMoveScope(state: AppState, proposal: ScheduleProposal, change: Extract<PrepareScheduleInput["change"], { kind: "move_own" }>) {
+  if (proposal.status !== "ready" || proposal.requiresApproval) throw new SchedulingError("cannot_fit", proposal.conflicts.map(c => c.message).join(" ") || "This move cannot fit into open time.");
+  const ids = new Set(change.moves.map(move => move.workItemId)), zone = state.settings.timeZone;
+  const afterItems = new Map(proposal.items.map(item => [item.id, item])), afterSessions = new Map(proposal.sessions.map(session => [session.id, session]));
+  if (proposal.items.length !== state.items.length || canonical(state.blocks) !== canonical(proposal.blocks)) throw new SchedulingError("scope_violation", "A move cannot add or remove tasks or unavailable time.");
+  const dateFields = new Set(["updatedAt", "forecastDate", "dailyPlan", "timelineMode", "targetDate", "deadline"]);
+  for (const item of state.items) {
+    const after = afterItems.get(item.id);
+    if (!after) throw new SchedulingError("scope_violation", "A move cannot remove tasks.");
+    if (!ids.has(item.id)) { if (canonical(semanticItem(item)) !== canonical(semanticItem(after))) throw new SchedulingError("scope_violation", "This would change unrelated work."); continue; }
+    for (const key of new Set([...Object.keys(item), ...Object.keys(after)]) as Set<keyof WorkItem>)
+      if (!dateFields.has(key) && canonical(item[key]) !== canonical(after[key])) throw new SchedulingError("scope_violation", `A move must preserve ${key}.`);
+  }
+  const sources = new Set(change.moves.map(move => `${move.workItemId}|${move.fromDate}`));
+  for (const session of state.sessions) {
+    const after = afterSessions.get(session.id);
+    if (!after) throw new SchedulingError("scope_violation", "A move cannot remove bookings.");
+    if (!sources.has(`${session.workItemId}|${localDate(session.start, zone)}`) && canonical(after) !== canonical(session))
+      throw new SchedulingError("scope_violation", "This would move an unrequested booking or history.");
+  }
+  const known = new Set(state.sessions.map(session => session.id));
+  if (proposal.sessions.some(session => !known.has(session.id) && !ids.has(session.workItemId))) throw new SchedulingError("scope_violation", "This would add bookings outside the request.");
+  const diff = exactDiff(state, proposal);
+  if (diff.sessions.length > 60 || Buffer.byteLength(JSON.stringify(diff)) > 60_000) throw new SchedulingError("preview_too_large", "Split this into smaller scheduling operations.");
+  return diff;
+}
+/** The same plain-language list shown in chat and sent by email. */
+export function whatMoved(state: AppState, proposal: ScheduleProposal) {
+  const moved = movedWork(state, proposal, state.clients);
+  return { moved, summary: describeMoved(moved, state.settings.timeZone) };
 }
 function semanticItem(item: WorkItem) { const { updatedAt: _, ...rest } = item; void _; return rest; }
 export function exactDiff(state: AppState, proposal: ScheduleProposal) {
@@ -57,6 +105,7 @@ export function exactDiff(state: AppState, proposal: ScheduleProposal) {
 export function assertScope(state: AppState, proposal: ScheduleProposal, input: PrepareScheduleInput) {
   if (proposal.status !== "ready" || proposal.requiresApproval) throw new SchedulingError("schedule_conflict", proposal.conflicts.map(c => c.message).join(" ") || "This change cannot fit safely.");
   const change = input.change;
+  if (change.kind === "move_own") return assertMoveScope(state, proposal, change);
   const ids = new Set(change.kind === "create" ? [input.operationId] : change.kind === "reschedule" ? change.moves.map(m => state.sessions.find(s => s.id === m.sessionId)?.workItemId) : [change.workItemId]);
   const afterItems = new Map(proposal.items.map(i => [i.id, i])), afterSessions = new Map(proposal.sessions.map(s => [s.id, s]));
   const expectedIds = new Set(state.items.map(i => i.id));
@@ -108,6 +157,15 @@ export function preparePlan(state: AppState, actor: Actor, input: PrepareSchedul
       if (original.protected && !move.overrideProtected) throw new SchedulingError("protected_session", "Moving this protected session needs explicit owner override.");
       return { type: "move", ...move };
     });
+  } else if (change.kind === "move_own") {
+    // Resolve each task-day to its exact current bookings so the saved command is stable.
+    commands = change.moves.map(move => {
+      const item = getItem(move.workItemId);
+      const sessionIds = state.sessions.filter(s => s.workItemId === item.id && s.status === "planned" && localDate(s.start, state.settings.timeZone) === move.fromDate)
+        .sort((a, b) => a.start.localeCompare(b.start) || a.id.localeCompare(b.id)).map(s => s.id);
+      if (!sessionIds.length) throw new SchedulingError("invalid_session", `“${item.title}” has no booked time on ${move.fromDate}. Read the calendar again.`);
+      return { type: "move_bookings" as const, sessionIds, date: move.toDate, ...(move.newDueDate ? { dueDate: move.newDueDate } : {}) };
+    });
   } else {
     const item = getItem(change.workItemId);
     commands = [{ type: "update", itemId: item.id, patch: { timelineMode: "span", windowEnd: null,
@@ -116,6 +174,7 @@ export function preparePlan(state: AppState, actor: Actor, input: PrepareSchedul
   }
   const plan = (cmds: WorkCommand[]) => withReviewFingerprint(planCommands(state, cmds, actor, { operationId: input.operationId, now, approveDisplacement: false }));
   let proposal = plan(commands);
+  if (change.kind === "move_own") return { proposal, diff: assertMoveScope(state, proposal, change), outcome: "booked" as const };
   if (actor.role === "requester" && proposal.status !== "ready") {
     if (!proposal.conflicts.length || proposal.conflicts.some(c => c.code !== "smart_fit_capacity"))
       throw new SchedulingError("cannot_fit", proposal.conflicts.map(c => c.message).join(" "));
@@ -143,8 +202,9 @@ export function preparePlan(state: AppState, actor: Actor, input: PrepareSchedul
 export function assertRequesterInput(actor: Actor, input: PrepareScheduleInput) {
   if (actor.role !== "requester") return;
   const change = input.change;
+  if (change.kind === "move_own") return;
   if (change.kind !== "create" || change.task.requesterId !== undefined)
-    throw new SchedulingError("access_denied", "Requesters can create new work only, using their own signed-in identity. Omit requesterId.", 403);
+    throw new SchedulingError("access_denied", "Requesters can create new work, or move bookings of their own tasks with move_own, using their own signed-in identity. Omit requesterId.", 403);
   if (!change.task.estimatedMinutes || change.task.estimatedMinutes <= 0)
     throw new SchedulingError("invalid_effort", "A new request needs a positive effort estimate.", 400);
   if (!change.booking || change.booking.resumeWaiting)

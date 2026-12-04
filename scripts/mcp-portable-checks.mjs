@@ -15,8 +15,8 @@ export async function exercisePortableRequester({requester,password,origin,futur
   let client;
   try {
     execFileSync(process.execPath,['scripts/build-mcp-package.mjs'],{stdio:'pipe'});
-    execFileSync('tar',['-xzf','.data/mcp-package/ada-calendar-mcp-1.3.0.tgz','-C',directory]);
-    const install=path.join(directory,'ada-calendar-mcp-1.3.0','install.mjs');
+    execFileSync('tar',['-xzf','.data/mcp-package/ada-calendar-mcp-1.4.0.tgz','-C',directory]);
+    const install=path.join(directory,'ada-calendar-mcp-1.4.0','install.mjs');
     const result=JSON.parse(execFileSync(process.execPath,[install,'--directory',root],{cwd:directory,env:cleanEnv,encoding:'utf8'}));
     assert.equal(result.configurationChanged,false);
     assert.throws(()=>execFileSync(process.execPath,[install,'--directory',root],{cwd:directory,env:cleanEnv,stdio:'pipe'}));

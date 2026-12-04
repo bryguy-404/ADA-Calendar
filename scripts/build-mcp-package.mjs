@@ -4,7 +4,7 @@ import {mkdirSync,readFileSync,writeFileSync,copyFileSync,existsSync} from 'node
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import path from 'node:path';
-const version='1.3.0',root=process.cwd(),out=path.join(root,'.data/mcp-package',`ada-calendar-mcp-${version}`);
+const version='1.4.0',root=process.cwd(),out=path.join(root,'.data/mcp-package',`ada-calendar-mcp-${version}`);
 mkdirSync(out,{recursive:true});
 const licenses=new Map();
 for(const [name,entry] of Object.entries({server:'scripts/mcp.ts',login:'scripts/mcp-login.ts',verify:'scripts/mcp-package/verify.ts'})) {

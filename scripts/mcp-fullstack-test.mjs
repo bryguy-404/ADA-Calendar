@@ -20,6 +20,7 @@ import {readStatus} from './crm-fullstack/stack.mjs';
 import {exerciseContextWrites} from './mcp-context-checks.mjs';
 import {exerciseRequester} from './mcp-requester-checks.mjs';
 import {exerciseScheduling} from './mcp-scheduling-checks.mjs';
+import {exerciseHosted} from './mcp-hosted-checks.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url)),origin='http://127.0.0.1:3196';
 const stack='/private/tmp/ada-calendar-mcp-local',container='supabase_db_ada-calendar-mcp-test';
@@ -84,7 +85,7 @@ async function main() {
   checked(await admin.from('work_sessions').insert(sessions.map(body=>({workspace_id:workspaceId,id:body.id,work_item_id:body.workItemId,starts_at:body.start,ends_at:body.end,status:body.status,body}))));
   const env={...cleanEnv,ADA_DEMO_MODE:'false',NEXT_TELEMETRY_DISABLED:'1',ADA_NEXT_DIST_DIR:'.next-mcp-test',APP_URL:origin,NEXT_PUBLIC_APP_URL:origin,
     NEXT_PUBLIC_SUPABASE_URL:config.API_URL,NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:config.ANON_KEY,SUPABASE_SERVICE_ROLE_KEY:config.SERVICE_ROLE_KEY,
-    EMAIL_MODE:'capture',OPENAI_API_KEY:'',RESEND_API_KEY:'',WORKER_SECRET:'',ADA_CRM_INTEGRATION_ENABLED:'false'};
+    EMAIL_MODE:'capture',OPENAI_API_KEY:'',RESEND_API_KEY:'',WORKER_SECRET:'',ADA_CRM_INTEGRATION_ENABLED:'false',ADA_MCP_CONNECTOR:'enabled'};
   const restartApp=async()=>{
     if(child&&child.exitCode===null){child.kill('SIGTERM');await new Promise(resolve=>child.once('exit',resolve));}
   const fd=openSync(path.join(output,'server.log'),'a',0o600);
@@ -97,6 +98,7 @@ async function main() {
   const api=async(route,body)=>{const response=body===undefined?await context.request.get(origin+'/api/'+route):await context.request.post(origin+'/api/'+route,{headers:{Origin:origin},data:body});const data=await response.json();assert.equal(response.status(),200,`${route}: ${data.error||'failed'}`);return data;};
   await api('auth/login',{email:owner.email,password});
   page=await context.newPage();page.setDefaultTimeout(15000);const errors=[];page.on('pageerror',error=>{errors.push(error.message);console.error(`Browser error at ${page.url()}: ${error.message}`);});
+  if(process.env.ADA_MCP_HOSTED_ONLY==='1'){await exerciseHosted({config,owner,viewer,requester,other,password,workspaceId,browser,origin,date,call,connections,evidence,output});console.log('PASS: hosted connector only.');return;}
   if(process.env.ADA_MCP_HYDRATION_ONLY==='1'){await exerciseHydration({browser,origin,owner,viewer,requester,password,output});return;}
   for(const width of [1440,390]) {
     await page.setViewportSize({width,height:1000});await page.goto(origin+'/?work=mcp-website');
@@ -159,10 +161,13 @@ async function main() {
   assert.equal(hash(await api('state')),beforeHash,'All MCP reads must leave work, history, events and settings byte-identical');
   await exerciseScheduling({restartApp,admin,config,owner,viewer,requester,other,password,workspaceId,otherWorkspaceId,ownerMcp,mcp,sessionFiles,call,api,page,origin,date,past,at,output,checked,expect,evidence});
   await exerciseRequester({restartApp,admin,config,owner,viewer,requester,other,password,workspaceId,otherWorkspaceId,ownerMcp,mcp,sessionFiles,call,api,page,origin,date,past,at,output,checked,expect,evidence});
+  // Before the context checks, which leave the fictional website task waiting.
+  const hostedRun=await exerciseHosted({config,owner,viewer,requester,other,password,workspaceId,browser,origin,date,call,connections,evidence,output});
   await exerciseContextWrites({admin,config,owner,viewer,requester,other,password,users,workspaceId,otherWorkspaceId,ownerMcp,mcp,sessionFiles,call,api,page,origin,date,past,at,output,checked,expect,evidence});
   const noSession=await fetch(origin+'/api/state');assert.notEqual(noSession.status,200);
   checked(await admin.from('workspace_members').update({active:false}).eq('workspace_id',workspaceId).eq('user_id',owner.id));
   const revoked=await call(ownerMcp,'get_day_agenda',{date},true);assert.equal(revoked.code,'access_denied');
+  assert.equal((await hostedRun.post(hostedRun.ownerToken)).status,403,'A removed member loses the hosted connector at once.');
   assert.deepEqual(errors,[]);
   Object.assign(evidence,{passed:true,date,roles:['owner','requester','viewer'],protocolModes:['legacy','auto'],materialTypes:materials.map(file=>file.contentType),desktopAndMobileContextPersistence:true,readOnlyStateHashPreserved:true,otherWorkspaceDenied:true,revokedMemberDenied:true,liveCalendarTouched:false});
   writeFileSync(path.join(output,'evidence.json'),JSON.stringify(evidence,null,2)+'\n');

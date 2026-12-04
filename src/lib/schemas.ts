@@ -62,9 +62,10 @@ export const commandSchema = z.discriminatedUnion("type", [
   }).strict(),
   z.object({ type: z.literal("resize_booking"), sessionId: idSchema, minutes: z.number().int().min(15).max(480).multipleOf(15), overrideProtected: z.boolean().optional() }).strict(),
   z.object({ type: z.literal("move_booking"), sessionId: idSchema, date: dateSchema, minutes: z.number().int().min(15).max(480).multipleOf(15).optional(),
-    startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(), overrideProtected: z.boolean().optional() }).strict(),
+    startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(), overrideProtected: z.boolean().optional(), dueDate: dateSchema.optional() }).strict(),
   z.object({ type: z.literal("move_bookings"), date: dateSchema,
     sessionIds: z.array(idSchema).min(1).max(100).refine(ids => new Set(ids).size === ids.length, "Choose each existing session only once."),
+    dueDate: dateSchema.optional(),
   }).strict(),
   z.object({ type: z.literal("add_booking"), itemId: idSchema, request: smartFitRequestSchema }).strict(),
   z.object({ type: z.literal("set_day_hours"), itemId: idSchema, days: z.array(z.object({ date: dateSchema, minutes: z.number().int().min(0).max(480).multipleOf(15) }).strict()).min(1).max(366)

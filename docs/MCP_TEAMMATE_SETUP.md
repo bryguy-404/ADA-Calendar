@@ -20,6 +20,14 @@ The installer generates `claude-mcp.json` with absolute paths from **your** mach
 - “Find the exact client record for [client]. Don’t submit work yet.”
 - “Submit a new [client] task: [scope]. Estimated effort is two hours; book two hours between [date] and [date]. Materials: [links]. If it cannot fit, send a pending request for Bryan’s review.”
 
+**Moving your own work (needs adapter v1.4.0 or the hosted connector, once released).** You can move booked days of tasks you requested yourself, into open time:
+
+- “What is on Bryan’s calendar next Wednesday, and which of it can I move?”
+- “Move my [task] from Wednesday to Friday.” If that passes its due date, your Claude will ask you for the new due date.
+- “I need two hours Wednesday for a new [client] task. If it doesn’t fit, show me what I could move.”
+
+You cannot move a teammate’s or Bryan’s work, protected time, work Bryan already started today, or software work. A move never pushes anyone else’s work. When something of yours moves, you, Bryan and anyone affected get a short “what moved” email, and your Claude tells you the same list.
+
 Resolve ambiguous clients/dates first. The adapter prepares a review before submission. A **booked** receipt reserves time; **pending** means Bryan must review and no time or task was booked. **cannot_fit** means correct the indicated dates/effort first; nothing was submitted. A replay receipt describes the original submission, not another save. Scheduling does not authorize executing work or messaging anyone outside Calendar’s normal opted-in notifications.
 
 ## Update, remove and recover
@@ -32,3 +40,14 @@ Resolve ambiguous clients/dates first. The adapter prepares a review before subm
 - Stale preview: read availability again and prepare a new operation only after the API confirms the previous one was not applied. Uncertain/lost save response: retry the **identical commit arguments and operation ID** to reconcile it; do not create a new request. Keep operation ID/version/fingerprint in the chat until the result is confirmed. On a new chat without those values, check the browser’s work/request history before resubmitting.
 
 Each teammate must complete their own installation, sign-in and read verification. Shipping this package does not mean either teammate’s machine is configured.
+
+## Claude chat and Cowork (online connector — built, not yet released)
+
+Once Bryan turns the online connector on, nothing needs installing. Each person does this once:
+
+1. In Claude, open **Customize → Connectors → Add custom connector**.
+2. Name it `ADA Calendar` and paste the address Bryan sends (it ends in `/api/mcp`). On a Team plan an owner adds it first, then each person presses **Connect**.
+3. Claude opens ADA Calendar's sign-in page. Sign in with your own ADA Calendar email and password, then press **Approve**.
+
+After that the same prompts above work in regular Claude chat and in Cowork. You act as yourself: the same rules apply as in the Calendar and in Claude Code. To disconnect, remove the connector in Claude; Bryan can also remove your membership, which stops access at once.
+

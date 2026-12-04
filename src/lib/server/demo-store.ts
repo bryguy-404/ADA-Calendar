@@ -6,7 +6,7 @@ import { createDemoState, DEMO_MEMBERS } from "../fixtures";
 import type { Actor, AppState, ScheduleProposal, WorkEvent } from "../types";
 import type { LiveAdminAction } from "./live-store";
 import { planCommands, validateSchedule } from "../scheduler";
-import { buildCommitNotifications, buildDraftNotifications, buildRequestNotifications } from "./email";
+import { buildCommitNotifications, buildDraftNotifications, buildMoveNotifications, buildRequestNotifications } from "./email";
 import { attachmentPath, canAccessAttachmentWork, validateUpload } from "./uploads";
 import { assertReviewedProposal } from "./preview";
 import type { PersonalNote } from "../notes";
@@ -97,7 +97,7 @@ export function hasCommittedDemoOperation(actor: Actor, operationId: string, com
   }, false);
 }
 
-function saveProposal(state: StoredState, actor: Actor, proposal: ScheduleProposal, type = "schedule_changed"): WorkEvent {
+function saveProposal(state: StoredState, actor: Actor, proposal: ScheduleProposal, type = "schedule_changed", undoOfTeamChange = false): WorkEvent {
   trustedActor(state, actor);
   if (proposal.status !== "ready" || proposal.requiresApproval) throw new Error("This change needs approval or different scheduling dates.");
   if (actor.role === "viewer") throw new Error("Viewers cannot change the schedule.");
@@ -113,7 +113,13 @@ function saveProposal(state: StoredState, actor: Actor, proposal: SchedulePropos
   state.events.unshift(event);
   state.operationHashes ??= {};
   state.operationHashes[proposal.operationId] = commandHash(proposal.commands);
-  if (!contextOnly) state.notifications.unshift(...buildCommitNotifications(event, { ...state, actor }).map(n => ({ ...n, status: "captured" as const })));
+  if (!contextOnly) {
+    // Mirror SQL: the move summary comes first and each person gets one email per change.
+    const seen = new Set<string>();
+    const outbox = [...buildMoveNotifications(event, { ...state, actor }, { undoOfTeamChange }), ...buildCommitNotifications(event, { ...state, actor })]
+      .filter(n => !seen.has(n.recipient) && !!seen.add(n.recipient));
+    state.notifications.unshift(...outbox.map(n => ({ ...n, status: "captured" as const })));
+  }
   return event;
 }
 export function commitDemoProposal(actor: Actor, proposal: ScheduleProposal) {
@@ -190,7 +196,7 @@ export function undoDemoEvent(actor: Actor, id: string) {
       id: randomUUID(), operationId: `undo-${id}`, baseVersion: state.version, actorId: actor.id, commands: [],
       status: "ready", requiresApproval: false, ...structuredClone(event.before), affectedItemIds: event.itemIds,
       summary: [`Undid: ${event.summary.join(" ")}`], conflicts: [], alternatives: [], createdAt: now,
-    }, "schedule_undone");
+    }, "schedule_undone", event.type === "request_approved" || state.members.some(member => member.id === event.actorId && member.role === "requester"));
     event.undoneBy = corrective.id;
     return visible(state, actor);
   });

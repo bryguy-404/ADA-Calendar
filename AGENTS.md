@@ -4,7 +4,8 @@ This is Bryan's private workload calendar. The approved implementation specifica
 
 - Never execute real sends during development; use captured messages or explicit test allowlists. Never commit secrets.
 - All calendar mutations must use the shared scheduler and server authorization. AI output is a proposal, never independent authority.
-- Requesters may book clean-fit work only. They cannot edit existing work. Displacement needs owner approval. Protected time requires an explicit owner override.
+- Requesters may book clean-fit work, and may move booked days of work they requested themselves into open time, choosing its new due date when the move passes it (owner decision, December 3, 2026). They cannot otherwise edit existing work, and can never move a teammate's or Bryan's work, protected time, work already started today, or software/manually flagged work. A requester's change never displaces other work: displacement still needs owner approval. Protected time requires an explicit owner override.
+- When a requester's change, an approved request, or the Undo of either relocates existing booked work, the separate “what moved” email goes to the person who made the change, anyone whose task moved, and Bryan. It has its own member preference (`receive_move_summaries`); every other Calendar email keeps honoring `receive_updates`.
 - Faded project spans do not reserve time. Only work sessions consume capacity. Time passing is not completed work.
 - Preserve the 9–5 weekday boundary, 30-minute lunch, and the saved interruption-reserve setting. The owner approved a zero-minute reserve on September 8, making 7.5 hours available; do not silently override persisted workspace settings.
 - Do not change shared types without coordinating dependent code. Keep SQL migrations and server validation consistent.

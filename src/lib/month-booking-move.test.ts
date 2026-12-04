@@ -121,8 +121,9 @@ describe("atomic month-segment booking moves",()=>{
     failed(state,plan(state),"booking_group_changed");
     const result=plan(state,command(["first","second","new-on-source"]));ready(state,result);expect(result.sessions).toHaveLength(3);
   });
-  it.each(["requester","viewer"] as const)("does not allow the %s role to move existing bookings",role=>{
-    const state=snapshot();failed(state,plan(state,command(),{...owner,role}),"forbidden");
+  it("does not allow viewers, or requesters who did not request the work, to move existing bookings",()=>{
+    const state=snapshot();failed(state,plan(state,command(),{...owner,role:"viewer"}),"forbidden");
+    failed(state,plan(state,command(),{...owner,id:"another-requester",role:"requester"}),"not_movable");
   });
   it("rejects mixed commands instead of partially moving a day",()=>{
     const state=snapshot(),result=planCommands(state,[command(),{type:"update",itemId:"site",patch:{title:"Changed"}}],owner,{now});failed(state,result,"booking_mixed_commands");

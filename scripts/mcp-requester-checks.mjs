@@ -35,6 +35,34 @@ export async function exerciseRequester(options) {
   const bookedCount=(await rows('work_events')).length;
   await restartApp();const restarted=await mcp(sessionFiles[requester.id],'auto');
   assert.equal((await call(restarted,'commit_schedule_change',commit(preview))).receipt.outcome,'replayed');assert.equal((await rows('work_events')).length,bookedCount);
+  // The requester moves their own booked task to another open day; nothing else changes.
+  const moveDay=nextWorkDate(addDays(future,1),state.settings),beforeMove=await api('state'),beforeMoveRows=await rows('work_sessions');
+  const slots=await call(restarted,'get_available_slots',{startDate:future,endDate:future});
+  assert.equal(slots.days[0].booked.find(b=>b.workItemId===input.operationId).movableByYou,true);
+  const moveInput={workspaceId,baseVersion:beforeMove.version,operationId:randomUUID(),change:{kind:'move_own',moves:[{workItemId:input.operationId,fromDate:future,toDate:moveDay}]}};
+  const movePreview=await call(restarted,'prepare_schedule_change',moveInput);
+  assert.equal(movePreview.whatMoves.length,1);assert.ok(movePreview.whatMoves[0].includes(task.title));
+  assert.deepEqual(await rows('work_sessions'),beforeMoveRows);
+  const moved=await call(restarted,'commit_schedule_change',commit(movePreview));
+  assert.equal(moved.receipt.outcome,'committed');assert.deepEqual(moved.receipt.whatMoved,movePreview.whatMoves);
+  const afterMove=await api('state'),afterMoveRows=await rows('work_sessions');
+  assert.equal(afterMove.version,beforeMove.version+1);
+  assert.deepEqual(afterMove.items.filter(i=>i.id!==input.operationId),beforeMove.items.filter(i=>i.id!==input.operationId));
+  assert.deepEqual(afterMoveRows.filter(s=>s.work_item_id!==input.operationId),beforeMoveRows.filter(s=>s.work_item_id!==input.operationId));
+  const movedRows=afterMoveRows.filter(s=>s.work_item_id===input.operationId);
+  assert.ok(movedRows.length&&movedRows.every(s=>new Intl.DateTimeFormat('en-CA',{timeZone:state.settings.timeZone}).format(new Date(s.starts_at))===moveDay));
+  assert.equal(movedRows.reduce((sum,s)=>sum+(new Date(s.ends_at)-new Date(s.starts_at))/60000,0),60);
+  // The what-moved summary reaches the requester (other updates off) and the owner, once each.
+  const movedMail=checked(await admin.from('notifications').select('recipient,kind,event_id').eq('workspace_id',workspaceId).eq('kind','moved'));
+  assert.deepEqual(movedMail.map(n=>n.recipient).sort(),[owner.email,requester.email].sort());
+  assert.equal((await call(restarted,'commit_schedule_change',commit(movePreview))).receipt.outcome,'replayed');
+  assert.equal(checked(await admin.from('notifications').select('id').eq('workspace_id',workspaceId).eq('kind','moved')).length,2);
+  // Bryan's own, software and protected work stays out of reach, through the tool and directly in SQL.
+  for(const workItemId of ['mcp-software','mcp-website']){
+    const denied=await restarted.callTool({name:'prepare_schedule_change',arguments:{...moveInput,baseVersion:afterMove.version,operationId:randomUUID(),change:{kind:'move_own',moves:[{workItemId,fromDate:date,toDate:moveDay}]}}});
+    assert.equal(denied.isError,true);
+  }
+  assert.equal((await api('state')).version,afterMove.version);
   // Capacity conflict submits a visible request only; retry after server/adapter restart.
   const pendingInput=await make(600),pendingPreview=await call(restarted,'prepare_schedule_change',pendingInput);
   assert.equal(pendingPreview.plannedOutcome,'pending');assert.deepEqual(pendingPreview.diff,{items:[],sessions:[]});
@@ -89,5 +117,5 @@ export async function exerciseRequester(options) {
   assert.ok((await auth.rpc('prepare_mcp_schedule',{p_workspace_id:workspaceId,p_operation_id:input.operationId,p_payload:ownRecord.payload})).error);
   checked(await admin.from('workspace_members').update({active:true}).eq('user_id',requester.id));await context.close();
   await exercisePortableRequester({...options,future});
-  evidence.requesterMcp={passed:true,cleanFit:true,pendingWithoutCalendarMutation:true,restartReplay:true,concurrentVersionCheck:true,actorRls:true,immutablePreview:true,spoofAndOwnerEditsDenied:true,invalidEffortDenied:true,revocation:true,optOutPreserved:true};
+  evidence.requesterMcp={passed:true,cleanFit:true,ownMove:true,moveSummaryMail:true,pendingWithoutCalendarMutation:true,restartReplay:true,concurrentVersionCheck:true,actorRls:true,immutablePreview:true,spoofAndOwnerEditsDenied:true,invalidEffortDenied:true,revocation:true,optOutPreserved:true};
 }
