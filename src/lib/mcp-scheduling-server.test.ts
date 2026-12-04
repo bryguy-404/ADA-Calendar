@@ -110,6 +110,29 @@ describe("durable scoped MCP scheduling server", () => {
 });
 
 
+describe("add_effort through prepare and commit", () => {
+  it("saves added hours plus the new booking once, keeps history, and replays without duplicates", async () => {
+    const before = await getDemoState(owner);
+    const input: PrepareScheduleInput = { workspaceId: "fictional-workspace", baseVersion: 17, operationId: randomUUID(),
+      change: { kind: "add_effort", workItemId: "website", addMinutes: 60, booking: { startDate: "2026-11-03", endDate: "2026-11-03", minutes: 180, distribution: "total" } } };
+    const prepared = await prepareSchedule(owner, input, before);
+    expect(await getDemoState(owner)).toEqual(before);
+    const result = await commitSchedule(owner, commitInput(prepared), await getDemoState(owner));
+    expect(result.receipt.outcome).toBe("committed");
+    const after = await getDemoState(owner);
+    expect(after.version).toBe(18); expect(after.events).toHaveLength(1);
+    expect(after.items[0]).toMatchObject({ estimatedMinutes: 180, remainingMinutes: 180, title: before.items[0].title, description: before.items[0].description });
+    for (const session of before.sessions) expect(after.sessions).toContainEqual(session);
+    const added = after.sessions.filter(s => !before.sessions.some(o => o.id === s.id));
+    expect(added.every(s => s.workItemId === "website" && s.status === "planned")).toBe(true);
+    expect(added.reduce((sum, s) => sum + (Date.parse(s.end) - Date.parse(s.start)) / 60_000, 0)).toBe(180);
+    expect((await commitSchedule(owner, commitInput(prepared), after)).receipt.outcome).toBe("replayed");
+    expect(await getDemoState(owner)).toEqual(after);
+    vi.mocked(currentActor).mockResolvedValue(DEMO_MEMBERS[1]);
+    await expect(prepareSchedule(DEMO_MEMBERS[1], { ...input, operationId: randomUUID(), baseVersion: 18 }, await getDemoState(DEMO_MEMBERS[1]))).rejects.toMatchObject({ code: "access_denied" });
+  });
+});
+
 describe("requester MCP submissions", () => {
   const requester = DEMO_MEMBERS[1];
   async function inputFor(minutes = 60) {

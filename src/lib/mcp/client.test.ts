@@ -91,6 +91,38 @@ describe("scoped authenticated MCP writes", () => {
   });
 });
 
+describe("quick dated task notes", () => {
+  const note = () => ({ workspaceId: state.workspaceId, workItemId: "website", operationId: randomUUID(), note: "Fictional client confirmed the ranges.", heading: "Fictional email" });
+  it("sends only the note in one same-origin POST and returns the validated receipt and safe state", async () => {
+    const input = note(), receipt = { operationId: input.operationId, workItemId: "website", outcome: "committed", notifications: "none" };
+    const request = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ state: { ...state, version: state.version + 1, emailDrafts: ["private"] }, receipt }));
+    const result = await new CalendarReadClient(origin, file, false, request).addTaskNote(input);
+    expect(result.receipt).toEqual(receipt); expect(result.state).not.toHaveProperty("emailDrafts");
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[0]).toEqual([origin + "/api/task-note", expect.objectContaining({ method: "POST", redirect: "manual", body: JSON.stringify(input),
+      headers: expect.objectContaining({ Origin: origin, "Content-Type": "application/json", Cookie: "sb-fictional-auth-token=private-test-cookie" }) })]);
+  });
+  it("treats a lost response as uncertain, resends identical arguments and never leaks server diagnostics", async () => {
+    const input = note();
+    const request = vi.fn<typeof fetch>().mockRejectedValueOnce(new Error("Connection lost"))
+      .mockResolvedValueOnce(Response.json({ state: { ...state, version: state.version + 1 }, receipt: { operationId: input.operationId, workItemId: "website", outcome: "replayed", notifications: "none" } }))
+      .mockResolvedValueOnce(Response.json({ code: "note_too_long", error: "private diagnostic" }, { status: 400 }));
+    const client = new CalendarReadClient(origin, file, false, request);
+    await expect(client.addTaskNote(input)).rejects.toMatchObject({ code: "save_uncertain" });
+    expect((await client.addTaskNote(input)).receipt.outcome).toBe("replayed");
+    expect(request.mock.calls[0][1]?.body).toBe(request.mock.calls[1][1]?.body);
+    await expect(client.addTaskNote(note())).rejects.toMatchObject({ code: "note_too_long", message: expect.not.stringContaining("private") });
+  });
+  it("does not POST for another workspace or malformed input", async () => {
+    const request = vi.fn<typeof fetch>();
+    const client = new CalendarReadClient(origin, file, false, request);
+    await expect(client.addTaskNote({ ...note(), workspaceId: "another-workspace" })).rejects.toMatchObject({ code: "workspace_mismatch" });
+    await expect(client.addTaskNote({ ...note(), note: "   " })).rejects.toThrow();
+    await expect(client.addTaskNote({ ...note(), description: "overwrite" } as never)).rejects.toThrow();
+    expect(request).not.toHaveBeenCalled();
+  });
+});
+
 describe("compact MCP scheduling transport", () => {
   const source = { actorId: state.actor.id, workspaceId: state.workspaceId, mode: "live", scheduleVersion: 17 };
   it("makes one compact API call with the pinned actor/workspace instead of fetching full state", async () => {

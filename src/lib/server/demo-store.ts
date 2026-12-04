@@ -19,7 +19,7 @@ export type AIOperationResult = { status: "claimed" | "processing" | "completed"
 export type PrivateAIOperation = { kind: string; status: "processing" | "completed" | "failed"; result: unknown };
 type Reservation = { actorId: string; amountUsd: number; settled: boolean };
 type StoredAIOperation = PrivateAIOperation & { actorId: string; workspaceId: string; inputHash: string; parentId?: string };
-type StoredState = Omit<AppState, "events"> & { events: WorkEvent[]; aiReservations?: Record<string, Reservation>; aiMonth?: string; aiOperations?: Record<string, StoredAIOperation>; operationHashes?: Record<string, string>; pendingAttachmentIds?: string[];
+type StoredState = Omit<AppState, "events"> & { events: WorkEvent[]; aiReservations?: Record<string, Reservation>; aiMonth?: string; aiOperations?: Record<string, StoredAIOperation>; operationHashes?: Record<string, string>; operationCommands?: Record<string, ScheduleProposal["commands"]>; pendingAttachmentIds?: string[];
   personalNotes?: { workspaceId: string; authorId: string; note: PersonalNote }[]; mcpScheduleOperations?: Record<string, PreparedSchedule> };
 const globalStore = globalThis as unknown as { adaWriteQueue?: Promise<unknown> };
 export function demoEnabled() { return process.env.NODE_ENV !== "production" && process.env.ADA_DEMO_MODE === "true"; }
@@ -72,8 +72,8 @@ export function assertDemoNotesOwner(state: StoredState, actor: Actor) {
 const commandHash = (commands: ScheduleProposal["commands"]) => createHash("sha256").update(JSON.stringify(commands)).digest("hex");
 function visible(state: StoredState, actor: Actor): AppState {
   trustedActor(state, actor);
-  const { aiReservations: _reservations, aiMonth: _month, aiOperations: _operations, operationHashes: _hashes, pendingAttachmentIds: _pending, personalNotes: _notes, mcpScheduleOperations: _mcp, ...publicState } = state;
-  void _mcp;
+  const { aiReservations: _reservations, aiMonth: _month, aiOperations: _operations, operationHashes: _hashes, operationCommands: _commands, pendingAttachmentIds: _pending, personalNotes: _notes, mcpScheduleOperations: _mcp, ...publicState } = state;
+  void _mcp; void _commands;
   void _reservations; void _month; void _operations; void _hashes; void _notes;
   return { ...publicState, actor,
     events: compactActivity(state.events),
@@ -97,6 +97,17 @@ export function hasCommittedDemoOperation(actor: Actor, operationId: string, com
   }, false);
 }
 
+/** Saved commands of a descriptive context operation, or null when the ID was never committed. */
+export function committedDemoCommands(actor: Actor, operationId: string): Promise<ScheduleProposal["commands"] | null> {
+  return demoTransaction(state => {
+    trustedActor(state, actor);
+    const prior = state.events.find(event => event.operationId === operationId);
+    if (!prior) return null;
+    if (prior.actorId !== actor.id) throw new Error("That operation id does not match this account and its saved commands. Its saved work was not repeated.");
+    return structuredClone(state.operationCommands?.[operationId] ?? []);
+  }, false);
+}
+
 function saveProposal(state: StoredState, actor: Actor, proposal: ScheduleProposal, type = "schedule_changed"): WorkEvent {
   trustedActor(state, actor);
   if (proposal.status !== "ready" || proposal.requiresApproval) throw new Error("This change needs approval or different scheduling dates.");
@@ -113,6 +124,7 @@ function saveProposal(state: StoredState, actor: Actor, proposal: SchedulePropos
   state.events.unshift(event);
   state.operationHashes ??= {};
   state.operationHashes[proposal.operationId] = commandHash(proposal.commands);
+  if (contextOnly) (state.operationCommands ??= {})[proposal.operationId] = structuredClone(proposal.commands);
   if (!contextOnly) state.notifications.unshift(...buildCommitNotifications(event, { ...state, actor }).map(n => ({ ...n, status: "captured" as const })));
   return event;
 }

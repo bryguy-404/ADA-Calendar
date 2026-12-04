@@ -25,6 +25,7 @@ import type { Attachment, EmailDraft, Interpretation, WorkCommand } from "@/lib/
 import { noteSaveSchema } from "@/lib/notes";
 import { listNotes, saveNote, NoteAccessError, NoteConflictError } from "@/lib/server/notes";
 import { saveTaskContext, TaskContextError } from "@/lib/server/task-context";
+import { saveTaskNote } from "@/lib/server/task-note";
 import { handleMcpScheduling } from "@/lib/server/mcp-scheduling";
 import { SchedulingError } from "@/lib/mcp/scheduling-plan";
 
@@ -143,6 +144,7 @@ export async function POST(req: NextRequest, ctx: RouteContext) {
     let state = await store.getState(actor.id);
     if (route.startsWith("mcp-scheduling/")) return NextResponse.json(await handleMcpScheduling(actor, state, route.slice("mcp-scheduling/".length), await json(req)), { headers: { "Cache-Control": "private, no-store" } });
     if (route === "task-context") return NextResponse.json(await saveTaskContext(actor, await json(req), state), { headers: { "Cache-Control": "private, no-store" } });
+    if (route === "task-note") return NextResponse.json(await saveTaskNote(actor, await json(req), state), { headers: { "Cache-Control": "private, no-store" } });
     if (actor.role === "viewer") return failure(new Error("Viewers have read-only access."), 403);
     if (route === "commands") {
       const input = commandRequestSchema.parse(await json(req));

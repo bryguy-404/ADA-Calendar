@@ -6,6 +6,7 @@ import { z } from "zod";
 import { blockSchema, idSchema, sessionSchema, workItemSchema } from "../schemas";
 import { CalendarReadError, workById, type ReadState } from "./projection";
 import { taskContextRequestSchema, type TaskContextRequest } from "../task-context";
+import { taskNoteRequestSchema, type TaskNoteRequest } from "../task-note";
 
 const cookieName = /^sb-[\w-]+-auth-token(?:\.\d+)?$/;
 const sessionSchemaFile = z.object({ version: z.literal(1), origin: z.string(), actorId: idSchema, workspaceId: idSchema,
@@ -159,6 +160,38 @@ export class CalendarReadClient {
     } catch (error) {
       if (error instanceof CalendarReadError) throw error;
       throw new CalendarReadError("save_uncertain", "Save outcome unknown. Retry the exact same arguments and operation ID to reconcile; do not create a new operation.");
+    }
+  }
+  /** One compact call: the server prepends the dated note, so no description is resent. */
+  async addTaskNote(raw: TaskNoteRequest) {
+    const input = taskNoteRequestSchema.parse(raw);
+    const pinned = await readSession(this.sessionFile);
+    if (input.workspaceId !== pinned.workspaceId) throw new CalendarReadError("workspace_mismatch", "Read the task from the signed-in workspace first.");
+    try {
+      const { response, session } = await this.get("/api/task-note", input);
+      const data = JSON.parse(new TextDecoder().decode(await boundedResponse(response, 20_000_000)));
+      if (!response.ok) {
+        const messages: Record<string, string> = {
+          stale_version: "Calendar changed while saving and the note was not added. Send the same note and operation ID again.",
+          operation_conflict: "This operation ID belongs to a different change. Retry only with the exact original note and operation ID.",
+          workspace_mismatch: "This session belongs to another workspace.",
+          invalid_context: "The note could not be added to this task. Check the exact work item ID.",
+          note_too_long: "The description has no room for this note. Shorten older history with update_task_context first.",
+          too_many_references: "A task keeps at most 20 references. Replace the list with update_task_context first.",
+          save_uncertain: "Save outcome unknown. Retry the exact same note and operation ID to reconcile; do not create a new operation.",
+        };
+        if (messages[data.code]) throw new CalendarReadError(data.code, messages[data.code]);
+        throw new CalendarReadError("save_uncertain", "The save could not be confirmed. Retry the exact same note and operation ID to reconcile safely.");
+      }
+      const state = parseState(data.state);
+      if (state.actor.id !== session.actorId || state.workspaceId !== session.workspaceId)
+        throw new Error("Identity changed after save");
+      const receipt = z.object({ operationId: z.literal(input.operationId), workItemId: z.literal(input.workItemId),
+        outcome: z.enum(["committed", "replayed"]), notifications: z.literal("none") }).strict().parse(data.receipt);
+      return { state, receipt };
+    } catch (error) {
+      if (error instanceof CalendarReadError) throw error;
+      throw new CalendarReadError("save_uncertain", "Save outcome unknown. Retry the exact same note and operation ID to reconcile; do not create a new operation.");
     }
   }
   async attachment(state: ReadState, workItemId: string, attachmentId: string) {

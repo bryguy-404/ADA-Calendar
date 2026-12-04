@@ -22,6 +22,9 @@ export const scheduleIntentSchema = z.discriminatedUnion("kind", [
     start: instantSchema, end: instantSchema, overrideProtected: z.boolean().default(false) }).strict()).min(1).max(20)
     .refine(v => new Set(v.map(m => m.sessionId)).size === v.length, "Identify each session once.") }).strict(),
   z.object({ kind: z.literal("ongoing"), workItemId: idSchema, unknownEffort: z.boolean().default(false) }).strict(),
+  // More work was added to a known-estimate task: total and remaining grow together.
+  z.object({ kind: z.literal("add_effort"), workItemId: idSchema, addMinutes: z.number().int().min(15).max(6000).multipleOf(15),
+    booking: booking.optional() }).strict(),
 ]);
 export const prepareScheduleSchema = z.object({ workspaceId: idSchema, baseVersion: z.number().int().nonnegative(),
   operationId: z.uuid(), change: scheduleIntentSchema }).strict();
