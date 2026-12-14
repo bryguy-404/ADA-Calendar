@@ -85,7 +85,7 @@ describe("CRM reviewed submissions", () => {
     expect(rpc).not.toHaveBeenCalled();
   });
   it("does not retry a changed database snapshot behind the user's review", async () => {
-    reads(); rpc.mockResolvedValue({ error: { code: "40001", message: "PRIVATE_DATABASE" }, data: null });
+    reads(); rpc.mockResolvedValue({ error: { code: "PT409", message: "PRIVATE_DATABASE" }, data: null });
     await expect(submitCrmTask(context, submission, "booking", now)).rejects.toMatchObject({ code: "crm_preview_stale" });
     expect(rpc).toHaveBeenCalledOnce();
   });

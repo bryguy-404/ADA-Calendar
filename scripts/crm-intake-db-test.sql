@@ -27,7 +27,7 @@ begin
  begin perform public.receive_crm_intake(connection,repeat('a',64),input,bad,1);raise exception 'Session injection accepted';exception when invalid_parameter_value then null;end;
  bad:=jsonb_set(proposal,'{blocks}','[{"id":"unauthorized"}]');
  begin perform public.receive_crm_intake(connection,repeat('a',64),input,bad,1);raise exception 'Block injection accepted';exception when invalid_parameter_value then null;end;
- begin perform public.receive_crm_intake(connection,repeat('a',64),input||'{"externalClientId":"unknown"}',proposal,1);raise exception 'Unknown mapping accepted';exception when serialization_failure then null;end;
+ begin perform public.receive_crm_intake(connection,repeat('a',64),input||'{"externalClientId":"unknown"}',proposal,1);raise exception 'Unknown mapping accepted';exception when sqlstate 'PT409' then null;end;
  result:=public.receive_crm_intake(connection,repeat('a',64),input,proposal,1);
  replay:=public.receive_crm_intake(connection,repeat('a',64),input,proposal,1);
  if result is distinct from replay or result#>>'{task,status}'<>'waiting' then raise exception 'Intake replay changed';end if;

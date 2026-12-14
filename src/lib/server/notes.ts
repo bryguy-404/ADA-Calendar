@@ -4,6 +4,7 @@ import { noteSaveSchema, type NoteSaveInput, type PersonalNote } from "../notes"
 import { assertDemoNotesOwner, demoEnabled, demoTransaction } from "./demo-store";
 import { assertLiveActor } from "./auth";
 import { getSupabaseServerClient } from "./supabase";
+import { isStaleWriteError } from "./db-errors";
 
 export class NoteConflictError extends Error {
   constructor() {
@@ -82,7 +83,7 @@ export async function saveNote(actor: Actor, rawInput: NoteSaveInput): Promise<P
   const { data, error } = await db.rpc("save_personal_note", {
     p_id: input.id, p_title: input.title, p_body: input.body, p_expected_version: input.expectedVersion,
   });
-  if (error?.code === "40001") throw new NoteConflictError();
+  if (isStaleWriteError(error)) throw new NoteConflictError();
   if (error?.code === "42501") throw new NoteAccessError();
   if (error || !data) throw new Error("Your note could not be saved. Your draft is still here; please try again.");
   return data as PersonalNote;

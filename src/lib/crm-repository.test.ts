@@ -35,6 +35,8 @@ describe("private CRM snapshot and preview persistence", () => {
       p_base_version: 0, p_mapping_revision: 2, p_input: preview.input, p_commands: preview.commands,
       p_fingerprint: preview.fingerprint, p_created_at: crmTestNow,
     });
+    rpc.mockResolvedValueOnce({ error: { code: "PT409", message: "private details" } });
+    await expect(saveCrmPreview(crmTestContext, preview)).rejects.toMatchObject({ status: 409 });
     rpc.mockResolvedValueOnce({ error: { code: "40001", message: "private details" } });
     await expect(saveCrmPreview(crmTestContext, preview)).rejects.toMatchObject({ status: 409 });
     rpc.mockResolvedValueOnce({ error: { code: "42501", message: "private details" } });
