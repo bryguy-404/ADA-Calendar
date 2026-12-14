@@ -3,14 +3,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createDemoState, DEMO_MEMBERS } from "./fixtures";
 import { buildCommitNotifications, buildDraftNotifications, buildRequestNotifications, buildSendPayload, buildWeeklyNotifications, sendNotification, verifyEmailWebhook } from "./server/email";
 import { attachmentPath, authorizeAttachmentAccess, validateUpload } from "./server/uploads";
-import type { EmailDraft, PendingRequest, WorkEvent } from "./types";
+import type { EmailDraft, PendingRequest, RecordedWorkEvent } from "./types";
 
 const now = "2026-09-07T12:00:00Z";
 function fixture() {
   const state = createDemoState(now);
   const before = structuredClone({ items: state.items, sessions: state.sessions, blocks: state.blocks });
   state.items[0].priorityId = "urgent";
-  const event: WorkEvent = { id: "event-1", operationId: "operation-1", actorId: "bryan", actorName: "Bryan", type: "update", summary: ["Priority updated"], itemIds: [state.items[0].id], createdAt: now, version: 1, before, after: { items: state.items, sessions: state.sessions, blocks: state.blocks }, undoneBy: null };
+  const event: RecordedWorkEvent = { id: "event-1", operationId: "operation-1", actorId: "bryan", actorName: "Bryan", type: "update", summary: ["Priority updated"], itemIds: [state.items[0].id], createdAt: now, version: 1, before, after: { items: state.items, sessions: state.sessions, blocks: state.blocks }, undoneBy: null };
   return { state, event };
 }
 afterEach(() => vi.unstubAllEnvs());

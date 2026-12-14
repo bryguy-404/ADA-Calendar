@@ -79,15 +79,20 @@ export interface ScheduleProposal {
   affectedItemIds: string[]; summary: string[]; conflicts: ScheduleConflict[];
   alternatives: ScheduleAlternative[]; createdAt: string;
 }
+export interface EventSnapshot { items: WorkItem[]; sessions: WorkSession[]; blocks: UnavailableBlock[] }
 export interface WorkEvent {
   id: string; operationId: string; actorId: string; actorName: string; type: string;
   summary: string[]; itemIds: string[]; createdAt: string; version: number;
-  before: { items: WorkItem[]; sessions: WorkSession[]; blocks: UnavailableBlock[] };
-  after: { items: WorkItem[]; sessions: WorkSession[]; blocks: UnavailableBlock[] };
+  /** Full schedule snapshots. Live history loads them only for the newest event,
+   * the only one undo can use; older entries omit them to keep reads small. */
+  before?: EventSnapshot;
+  after?: EventSnapshot;
   undoneBy: string | null;
   /** Derived from the saved command; never inferred from an event's prose. */
   completedDay?: { itemId: string; date: string };
 }
+/** An event as it is being recorded, before storage may omit its snapshots. */
+export type RecordedWorkEvent = WorkEvent & Required<Pick<WorkEvent, "before" | "after">>;
 export interface PendingRequest {
   id: string; requesterId: string; requesterName: string; proposal: ScheduleProposal;
   status: "pending" | "approved" | "declined" | "needs_information";

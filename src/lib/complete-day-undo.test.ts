@@ -34,7 +34,7 @@ describe("exact latest day-completion Undo", () => {
   it.each([240, null])("allows its own split/protected completion while preserving old history and remaining %s", remaining => {
     const state = finished(remaining);
     expect(undoUnavailableReason(state, state.events[0], now)).toBeNull();
-    expect(state.events[0].before.items[0].remainingMinutes).toBe(remaining);
+    expect(state.events[0].before!.items[0].remainingMinutes).toBe(remaining);
     expect(state.items[0].remainingMinutes).toBe(remaining === null ? null : 120);
     state.sessions.reverse();
     expect(undoUnavailableReason(state, state.events[0], now)).toBeNull();
@@ -65,7 +65,7 @@ describe("exact latest day-completion Undo", () => {
     expect(undoUnavailableReason(state, state.events[0], now)).toContain("completed or cancelled");
   });
   it.each(["selected", "history", "cancelled"])('cannot alter an original source or unrelated history (%s)', id => {
-    const state = finished(), original = state.events[0].before.sessions.find(session => session.id === id)!;
+    const state = finished(), original = state.events[0].before!.sessions.find(session => session.id === id)!;
     original.end = at(day, "11:45");
     expect(undoUnavailableReason(state, state.events[0], now)).toContain("completed or cancelled");
   });

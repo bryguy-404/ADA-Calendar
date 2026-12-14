@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, writeFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { createDemoState, DEMO_MEMBERS } from "../fixtures";
-import type { Actor, AppState, ScheduleProposal, WorkEvent } from "../types";
+import type { Actor, AppState, RecordedWorkEvent, ScheduleProposal } from "../types";
 import type { LiveAdminAction } from "./live-store";
 import { planCommands, validateSchedule } from "../scheduler";
 import { buildCommitNotifications, buildDraftNotifications, buildRequestNotifications } from "./email";
@@ -93,11 +93,11 @@ export function hasCommittedDemoOperation(actor: Actor, operationId: string, com
   }, false);
 }
 
-function saveProposal(state: StoredState, actor: Actor, proposal: ScheduleProposal, type = "schedule_changed"): WorkEvent {
+function saveProposal(state: StoredState, actor: Actor, proposal: ScheduleProposal, type = "schedule_changed"): RecordedWorkEvent {
   trustedActor(state, actor);
   if (proposal.status !== "ready" || proposal.requiresApproval) throw new Error("This change needs approval or different scheduling dates.");
   if (actor.role === "viewer") throw new Error("Viewers cannot change the schedule.");
-  const event: WorkEvent = {
+  const event: RecordedWorkEvent = {
     id: randomUUID(), operationId: proposal.operationId, actorId: actor.id, actorName: actor.name, type,
     summary: proposal.summary, itemIds: proposal.affectedItemIds, createdAt: new Date().toISOString(), version: state.version + 1,
     before: structuredClone({ items: state.items, sessions: state.sessions, blocks: state.blocks }),
@@ -179,6 +179,7 @@ export function undoDemoEvent(actor: Actor, id: string) {
     const now = new Date().toISOString();
     const unavailable = undoUnavailableReason(state, event, now);
     if (unavailable) throw new Error(unavailable);
+    if (!event.before) throw new Error("This change's original schedule isn't loaded. Refresh before undoing.");
     const conflicts = validateSchedule({ ...state, ...event.before });
     if (conflicts.length) throw new Error(conflicts.map(c => c.message).join(" "));
     const corrective = saveProposal(state, actor, {

@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import type { Actor, AppState, Attachment, Client, EmailDraft, PendingRequest, Priority, ScheduleProposal, ScheduleSnapshot, WorkEvent, WorkspaceSettings } from "../types";
+import type { Actor, AppState, Attachment, Client, EmailDraft, PendingRequest, Priority, ScheduleProposal, RecordedWorkEvent, ScheduleSnapshot, WorkEvent, WorkspaceSettings } from "../types";
 import { planCommands, validateSchedule } from "../scheduler";
 import { buildCommitNotifications, buildDraftNotifications, buildRequestNotifications } from "./email";
 import { assertLiveActor, requireOwner } from "./auth";
@@ -28,7 +28,8 @@ export async function getLiveState(actorId: string): Promise<AppState> {
   const result = await Promise.all([
     db.rpc("read_schedule_snapshot"),
     db.from("workspace_members").select("user_id,name,email,role").eq("workspace_id", workspaceId).eq("active", true),
-    db.from("work_events").select("body,operation_payload").eq("workspace_id", workspaceId).order("created_at", { ascending: false }).limit(200),
+    // Full snapshots only for the newest event (the only one undo can use).
+    db.rpc("read_work_event_history", { p_workspace_id: workspaceId, p_limit: 200 }),
     db.from("pending_requests").select("body").eq("workspace_id", workspaceId).order("created_at", { ascending: false }).limit(200),
     db.from("notifications").select("*").eq("workspace_id", workspaceId).order("created_at", { ascending: false }).limit(300),
     db.from("attachments").select("*").eq("workspace_id", workspaceId).is("removed_at", null).eq("upload_status", "ready"),
@@ -41,7 +42,7 @@ export async function getLiveState(actorId: string): Promise<AppState> {
   return {
     ...snapshot,
     actor, members: result[1].data!.map((row) => ({ id: row.user_id, name: row.name, email: row.email, role: row.role })),
-    events: result[2].data!.map((row) => ({ ...row.body, completedDay: completedDayFromCommands(row.operation_payload) })), requests: result[3].data!.map((row) => row.body),
+    events: (result[2].data as { body: WorkEvent; operation_payload: unknown }[]).map((row) => ({ ...row.body, completedDay: completedDayFromCommands(row.operation_payload) })), requests: result[3].data!.map((row) => row.body),
     notifications: result[4].data!.map((n) => ({ id: n.id, eventId: n.event_id, recipient: n.recipient, recipientName: n.recipient_name, subject: n.subject, body: n.body, status: n.status, attempts: n.attempts, providerId: n.provider_id, createdAt: n.created_at, lastError: n.last_error })),
     attachments: result[5].data!.map((a) => ({ id: a.id, workItemId: a.work_item_id, name: a.name, contentType: a.content_type, size: Number(a.size), path: a.path, uploadedBy: a.uploaded_by, createdAt: a.created_at, removedAt: a.removed_at })),
     emailDrafts: result[6].data!.map((d) => ({ id: d.id, authorId: d.author_id, itemId: d.item_id, subject: d.subject, body: d.body, status: d.status, createdAt: d.created_at })),
@@ -49,7 +50,7 @@ export async function getLiveState(actorId: string): Promise<AppState> {
   };
 }
 
-function eventFor(state: AppState, proposal: ScheduleProposal, type = "schedule_changed"): WorkEvent {
+function eventFor(state: AppState, proposal: ScheduleProposal, type = "schedule_changed"): RecordedWorkEvent {
   return { id: randomUUID(), operationId: proposal.operationId, actorId: state.actor.id, actorName: state.actor.name,
     type, summary: proposal.summary, itemIds: proposal.affectedItemIds, createdAt: new Date().toISOString(), version: state.version + 1,
     before: { items: state.items, sessions: state.sessions, blocks: state.blocks },
@@ -158,6 +159,7 @@ export async function undoLiveEvent(actor: Actor, eventId: string): Promise<AppS
   const now = new Date().toISOString();
   const unavailable = undoUnavailableReason(state, event, now);
   if (unavailable) throw new Error(unavailable);
+  if (!event.before) throw new Error("This change's original schedule isn't loaded. Refresh before undoing.");
   const invalid = validateSchedule({ ...state, ...event.before });
   if (invalid.length) throw new Error("The original schedule is no longer valid. Use a new scheduling instruction instead of undo.");
   const proposal: ScheduleProposal = { id: randomUUID(), operationId: `undo/${event.id}`, actorId: trusted.id, baseVersion: state.version, commands: [], status: "ready", requiresApproval: false, ...event.before, affectedItemIds: event.itemIds, summary: [`Undid: ${event.summary.join(" ")}`], conflicts: [], alternatives: [], createdAt: new Date().toISOString() };

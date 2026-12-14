@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { Resend } from "resend";
-import type { Actor, AppState, EmailDraft, Notification, PendingRequest, WorkEvent, WorkItem, WorkSession } from "../types";
+import type { Actor, AppState, EmailDraft, Notification, PendingRequest, RecordedWorkEvent, WorkItem, WorkSession } from "../types";
 
 const emailPattern = /^[^\s@<>\r\n]+@[^\s@<>\r\n]+\.[^\s@<>\r\n]+$/;
 const identity = (eventId: string, recipient: string) => createHash("sha256").update(`${eventId}\n${recipient.toLowerCase()}`).digest("hex");
@@ -40,7 +40,7 @@ function itemSummary(item: WorkItem, state: AppState) {
 }
 
 /** A deterministic outbox payload, built only after a committed transaction. */
-export function buildCommitNotifications(event: WorkEvent, state: AppState, members: Actor[] = state.members): Notification[] {
+export function buildCommitNotifications(event: RecordedWorkEvent, state: AppState, members: Actor[] = state.members): Notification[] {
   const owner = members.find((member) => member.role === "owner");
   const targets = recipients([...members.filter((member) => member.role === "requester"), ...(owner && owner.id !== event.actorId ? [owner] : [])]);
   const details = event.itemIds.map((itemId) => {

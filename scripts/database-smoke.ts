@@ -6,7 +6,7 @@ import { createClient } from "@supabase/supabase-js";
 import { DEFAULT_PRIORITIES, DEFAULT_SETTINGS } from "../src/lib/defaults";
 import { planCommands } from "../src/lib/scheduler";
 import { buildCommitNotifications } from "../src/lib/server/email";
-import type { Actor, AppState, ScheduleProposal, ScheduleSnapshot, WorkEvent, WorkItem } from "../src/lib/types";
+import type { Actor, AppState, ScheduleProposal, ScheduleSnapshot, RecordedWorkEvent, WorkItem } from "../src/lib/types";
 
 async function main() {
   const output = execFileSync("node_modules/.bin/supabase", ["status", "--output", "json"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
@@ -44,7 +44,7 @@ async function main() {
     const item = (title: string): WorkItem => ({ id: randomUUID(), clientId: "test-client", title, description: "Integration fixture", category: "web", webKind: "edit", requesterId: null, requestedBy: "Bryan", priorityId: "normal", requestedPriorityId: null, status: "planned", estimatedMinutes: 30, remainingMinutes: 30, windowStart: "2030-09-09", windowEnd: null, targetDate: null, deadline: null, forecastDate: null, completedAt: null, blockedReason: null, minimumSessionMinutes: 15, allowedDates: [], checklist: [], progressTotal: null, progressCompleted: 0, updateDate: null, references: [], createdAt: now, updatedAt: now });
     const proposed = (actor: Actor, title: string) => planCommands(state, [{ type: "create", item: item(title) }], actor, { now });
     const commit = async (actor: Actor, p: ScheduleProposal) => {
-      const event: WorkEvent = { id: randomUUID(), operationId: p.operationId, actorId: actor.id, actorName: actor.name, type: "schedule_changed", summary: p.summary, itemIds: p.affectedItemIds, createdAt: now, version: state.version + 1, before: { items: state.items, sessions: state.sessions, blocks: state.blocks }, after: { items: p.items, sessions: p.sessions, blocks: p.blocks }, undoneBy: null };
+      const event: RecordedWorkEvent = { id: randomUUID(), operationId: p.operationId, actorId: actor.id, actorName: actor.name, type: "schedule_changed", summary: p.summary, itemIds: p.affectedItemIds, createdAt: now, version: state.version + 1, before: { items: state.items, sessions: state.sessions, blocks: state.blocks }, after: { items: p.items, sessions: p.sessions, blocks: p.blocks }, undoneBy: null };
       return sessions.get(actor.id)!.rpc("commit_schedule", { p_proposal: p, p_event: event, p_notifications: buildCommitNotifications(event, { ...state, actor }) });
     };
     const first = proposed(kyle, "First clean-fit request");

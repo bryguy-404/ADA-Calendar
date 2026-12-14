@@ -27,6 +27,9 @@ export function undoUnavailableReason(
   if (!isInstant(now)) return "The scheduling clock is unavailable. Refresh before undoing a change.";
   if (!state.events.some(candidate=>candidate.id===event.id) || event.undoneBy || event.version!==state.version)
     return "Only the latest unchanged schedule change can be undone. A newer change was saved or this change was already undone.";
+  // Live history keeps full snapshots only on the newest event; without them
+  // there is nothing exact to restore.
+  if (!event.before || !event.after) return "This change's original schedule isn't loaded. Refresh before undoing.";
   const before=new Map(event.before.sessions.map(session=>[session.id,session]));
   const after=new Map(event.after.sessions.map(session=>[session.id,session]));
   // Only this latest day-completion event may reverse its own recorded status.
