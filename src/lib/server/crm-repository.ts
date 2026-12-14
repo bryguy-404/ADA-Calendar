@@ -5,6 +5,7 @@ import type { CrmAuthenticatedContext } from "../crm-integration";
 import type { CrmPreparedPreview, CrmScheduleContext } from "./crm-planning";
 import { CrmApiError } from "./crm-auth";
 import { getSupabaseAdminClient } from "./supabase";
+import { isStaleWriteError } from "./db-errors";
 
 const scheduleContextSchema = z.object({
   snapshot: z.object({
@@ -36,7 +37,7 @@ export async function saveCrmPreview(context: CrmAuthenticatedContext, preview: 
     p_input: preview.input, p_commands: preview.commands, p_fingerprint: preview.fingerprint,
     p_created_at: preview.response.createdAt,
   });
-  if (error?.code === "40001") throw new CrmApiError("crm_preview_stale", "The schedule or client mapping changed. Request a fresh preview.", 409);
+  if (isStaleWriteError(error)) throw new CrmApiError("crm_preview_stale", "The schedule or client mapping changed. Request a fresh preview.", 409);
   if (error?.code === "42501") throw new CrmApiError("crm_unauthorized", "This CRM connection is no longer available.", 401);
   if (error) throw new CrmApiError("crm_unavailable", "The preview could not be saved. Try again shortly.", 503);
 }

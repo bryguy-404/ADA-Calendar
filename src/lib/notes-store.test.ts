@@ -150,6 +150,8 @@ describe("live note boundaries without providers", () => {
 
   it("maps compare-and-swap conflicts without disclosing database internals", async () => {
     const { rpc } = mockLiveContext();
+    rpc.mockResolvedValue({ data: null, error: { code: "PT409", message: "database implementation detail" } });
+    await expect(saveNote(owner, input())).rejects.toBeInstanceOf(NoteConflictError);
     rpc.mockResolvedValue({ data: null, error: { code: "40001", message: "database implementation detail" } });
     await expect(saveNote(owner, input())).rejects.toBeInstanceOf(NoteConflictError);
     rpc.mockResolvedValue({ data: null, error: { code: "42P01", message: "private schema detail" } });

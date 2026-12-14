@@ -10,13 +10,14 @@ import { reviewFingerprint } from "./preview";
 import { getSupabaseAdminClient } from "./supabase";
 
 import { parseCrmStored } from "./crm-http";
+import { isStaleWriteError } from "./db-errors";
 import { crmBookingEnabled } from "./crm-flags";
 export function requireCrmBooking() {
   if (!crmBookingEnabled()) throw new CrmApiError("crm_booking_disabled", "CRM booking is not enabled yet.", 503);
 }
 export function crmDatabaseFailure(error: { code?: string } | null) {
   if (!error) return;
-  if (error.code === "40001") throw new CrmApiError("crm_preview_stale", "The schedule, request or client mapping changed. Review it again.", 409);
+  if (isStaleWriteError(error)) throw new CrmApiError("crm_preview_stale", "The schedule, request or client mapping changed. Review it again.", 409);
   if (error.code === "23505") throw new CrmApiError("crm_operation_conflict", "This task or operation is already linked to another submission. Check its saved result.", 409);
   if (error.code === "42501") throw new CrmApiError("crm_unauthorized", "This connection or request is no longer available.", 401);
   if (error.code === "22023") throw new CrmApiError("crm_invalid_input", "Check the submitted task details.", 400);
