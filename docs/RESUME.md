@@ -1,5 +1,44 @@
 # ADA Calendar — current handoff
 
+## September 7, 2026 — real production setup and first notification test
+
+**This is the current checkpoint. All sections below it are historical snapshots, including any older references to pending pushes, missing hosted setup, or separate staging.** Continue with Bryan's one real Supabase project and one real Railway application. Guide him one concrete screen/action at a time; do not recreate projects or switch hosting platforms.
+
+### Deployed application and owner access
+
+- Password implementation commit `7c2d9bd` was committed and pushed to `main` in public GitHub repository `tito3288/ADA-Calendar`. Bryan reported the Railway deployment succeeded and subsequently confirmed that his one-time invitation arrived, he created his password, and normal email/password sign-in opened his real, initially empty calendar.
+- Owner email: `bryan@alphadogagency.com`. No password belongs in chat, screenshots, documentation, or Git. The owner account was bound to its workspace before the explicitly authorized invitation was sent.
+- Application URL remains `https://ada-calendar-production.up.railway.app`. Keep Railway `APP_URL`/`NEXT_PUBLIC_APP_URL`, Supabase Auth Site URL, and the allowed `/api/auth/callback` redirect on this origin.
+- Supabase project remains `xlenubijjhhippntcvim`, with all seven migrations through `202609070001_assistant_followups` visible in its hosted migration history. GitHub integration is root `.`, production `main` enabled, automatic branching disabled. Do not reapply migrations through a second deployment path or reset the database.
+
+### Email setup completed so far
+
+- Bryan purchased `adacalendar.com` through GoDaddy. It is verified in Resend and is **email-sending only** for now; it does not replace the Railway app URL. Sender: `ADA Calendar <calendar@adacalendar.com>`.
+- Supabase custom Auth SMTP is configured with Resend, and the checked-in Invite user and Reset password templates were saved in hosted Auth settings. The real invitation/password-setup/login flow succeeded. Hosted password recovery still needs an end-to-end check; hosted minimum password length 12 has not yet been independently confirmed.
+- Railway has `RESEND_API_KEY`, the real `EMAIL_FROM`, and `RESEND_WEBHOOK_SECRET` saved; Bryan reported the deployments succeeded. Railway workload `EMAIL_MODE` remains **`capture`**. Do not assume masked dashboard values were directly inspected.
+- Resend's enabled webhook points to `https://ada-calendar-production.up.railway.app/api/email/webhook` and subscribes to `email.delivered`, `email.bounced`, `email.failed`, and `email.complained`. Saving its configuration alone does not verify receipt processing.
+- Supabase's deployed `notification-worker` has the worker token and email configuration. Its current `EMAIL_MODE` is **`test`**, with the exact recipient allowlist **`bryan@alphadogagency.com`**. Only Bryan's explicitly authorized setup notification may be sent during this test; normal team delivery is not enabled.
+- `pg_cron`, `pg_net`, and Vault are installed. Vault entries are named `ada_notification_worker_url` and `ada_notification_worker_secret`. Cron job `ada-notification-worker` is active on `* * * * *` (every minute), making an authenticated POST with values read from Vault. Bryan's invocation screenshot showed the scheduled September 7, 13:13:01 local POST returning **200**. Do not create a duplicate job.
+- Private `.env.bootstrap.local` and `.env.worker.local` setup files exist locally, are excluded from Git, and have `600` permissions. Never display their contents, copy their secrets into documentation, or commit them.
+
+### Verified notification test and immediate next step
+
+Bryan explicitly authorized **one clearly labeled notification test to `bryan@alphadogagency.com` only**. Notification ID `setup-email-20260907-owner-01` was inserted at **2026-09-07 17:23:04 UTC** through the existing notification queue trigger. No calendar work, sessions, or activity events were created for this test.
+
+**Delivery and signed webhook tracking are verified.** The existing Cron worker consumed queue message `1`; the notification reached `delivered` after **one attempt**, with `last_error=null`. A matching signed webhook receipt was persisted at **2026-09-07 17:24:03.656101 UTC**, and the result was checked at **17:24:19 UTC**. No manual worker call was made after insertion, so this exercised scheduled processing. Bryan confirmed receipt with an inbox screenshot at **13:27 local time**. Preserve the notification as the setup audit rather than deleting it after delivery; do not send a duplicate test.
+
+The final read-only audit confirmed workspace version `0`, zero work items/events/sessions, and exactly one notification total: the authorized delivered owner setup test. Calendar state is unchanged.
+
+### Still outstanding
+
+- The single owner notification test is complete, including human inbox confirmation. Enable normal team delivery only deliberately after the remaining setup checks; do not silently switch either email mode to `live`.
+- Kyle/William's actual addresses, requester memberships/invitations, and their notification delivery remain to be configured. Client names/aliases and real work entry remain to be supplied.
+- OpenAI credentials/setup, real-model interpretation and clarification evaluations, and live voice/transcription checks remain incomplete. Manual calendar access is working; that does not prove the AI integration.
+- Complete full hosted scheduling/request/approval/attachment/undo/browser workflows and backup plus separate Storage-object restoration checks. The verified local acceptance suite is not a substitute for hosted evidence.
+- No new code commit/push is authorized by this setup checkpoint. Preserve the pre-existing generated `next-env.d.ts` development reference change. Leave the user's port-3000 server and unrelated SimplAssist services untouched.
+
+---
+
 ## September 7, 2026 — password sign-in implementation
 
 This is the current checkpoint; older sections below are historical. Bryan asked for **password sign-in before continuing Resend setup**, then explicitly authorized committing and pushing this implementation to `main`. Verify this checkpoint's GitHub and Railway deployment before treating the password change as live. Preserve the pre-existing generated `next-env.d.ts` development reference change outside this commit.
